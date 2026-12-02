@@ -85,7 +85,32 @@ namespace DrawArrow
 
         static void ApplyFrameRateTarget()
         {
-            Application.targetFrameRate = 60;
+            const int targetFrameRate = 60;
+            Application.targetFrameRate = targetFrameRate;
+
+#if UNITY_ANDROID && !UNITY_EDITOR
+            using var unityPlayer = new AndroidJavaClass("com.unity3d.player.UnityPlayer");
+            using var activity = unityPlayer.GetStatic<AndroidJavaObject>("currentActivity");
+            activity?.Call("runOnUiThread", new AndroidJavaRunnable(() =>
+            {
+                try
+                {
+                    using var player = new AndroidJavaClass("com.unity3d.player.UnityPlayer");
+                    using var currentActivity = player.GetStatic<AndroidJavaObject>("currentActivity");
+                    using var window = currentActivity?.Call<AndroidJavaObject>("getWindow");
+                    using var attributes = window?.Call<AndroidJavaObject>("getAttributes");
+                    if (attributes == null || Mathf.Approximately(attributes.Get<float>("preferredRefreshRate"), targetFrameRate))
+                        return;
+
+                    attributes.Set("preferredRefreshRate", (float)targetFrameRate);
+                    window.Call("setAttributes", attributes);
+                }
+                catch (AndroidJavaException exception)
+                {
+                    Debug.LogWarning($"Could not request a 60 Hz Android display refresh rate: {exception.Message}");
+                }
+            }));
+#endif
         }
         void OpenInitialPage()
         {
