@@ -121,6 +121,9 @@ namespace DrawArrow
         }
         void Update()
         {
+#if DEVELOPMENT_BUILD
+            SampleGameplayFps();
+#endif
             bool playing = page == Page.Game && CanInteract;
             ads.Tick(AdsLevel, playing, paused || failed || WinPopupVisible || modalHelp || profileOpen);
             if (ads.Blocking) return;

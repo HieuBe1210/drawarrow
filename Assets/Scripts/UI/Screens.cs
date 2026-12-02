@@ -102,6 +102,10 @@ namespace DrawArrow
             GUI.enabled=!LevelToolsOpen&&!profileOpen&&!noAdsOfferOpen&&!moreGamesOpen&&!starRaceOpen&&!modalHelp;
             if(page==Page.Game)DrawGame();else if(page==Page.Home)DrawHome();else
             if(page==Page.Settings)DrawSettings();
+#if DEVELOPMENT_BUILD
+            if (page == Page.Game && Event.current.type == EventType.Repaint)
+                DrawGameplayFps();
+#endif
             if (Time.unscaledTime < toastUntil && !failed && !won)
             {
                 float toastY = page == Page.Home ? (Height - 130) * .5f : 1520;
