@@ -502,7 +502,11 @@ namespace DrawArrow
             if(Progress.vibration)Handheld.Vibrate();
 #endif
         }
-        void OnApplicationPause(bool value){if(value){CancelArrowPress();if(page==Page.Game&&!won&&!failed&&(!ads||!ads.OverlayOpen))paused=true;}if(Progress!=null)SaveStore.Save(Progress);}
+        void OnApplicationPause(bool isPaused)
+        {
+            if (isPaused) CancelArrowPress();
+            if (Progress != null) SaveStore.Save(Progress);
+        }
         void OnApplicationQuit(){if(Progress!=null)SaveStore.Save(Progress);}
     }
 }
