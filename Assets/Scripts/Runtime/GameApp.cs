@@ -337,7 +337,8 @@ namespace DrawArrow
         {
             victoryPhase = VictoryPhase.Confetti;
             victoryConfettiElapsed = 0;
-            Play("result_pass", .65f);
+            Play("result_fireworks", .88f);
+            Play("result_pass", .95f);
         }
         void Lose(string reason){if(failed||won)return;failed=true;continueAdError="";resultTransition.Begin(Mode,LevelIndex,false);toast=reason;Progress.streak=0;SaveStore.Save(Progress);Play("result_fail",.6f);}
 
