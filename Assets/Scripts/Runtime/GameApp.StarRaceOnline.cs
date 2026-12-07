@@ -16,6 +16,7 @@ namespace DrawArrow
         const string StarRaceLeaderboardId = "star-race-weekly";
         const int RankingLimit = 100;
         const int RankingFetchSize = 50;
+        static readonly TimeSpan RankingRequestTimeout = TimeSpan.FromSeconds(12);
         readonly SemaphoreSlim starRaceRequests = new SemaphoreSlim(1);
         IReadOnlyList<LeaderboardEntry> starRaceEntries = Array.Empty<LeaderboardEntry>();
         LeaderboardEntry starRacePlayerEntry;
@@ -26,7 +27,7 @@ namespace DrawArrow
         GameMode? rankingMode;
         readonly Dictionary<string, (string period, int score, string name, int avatar)> rankingSubmissions =
             new Dictionary<string, (string, int, string, int)>();
-        static readonly GameMode?[] RankingTabs =
+        static readonly GameMode?[] RankedModes =
         {
             null, GameMode.Classic, GameMode.Daily, GameMode.ArrowSwitch, GameMode.ArrowWorkshop, GameMode.ArrowChameleon
         };
@@ -51,7 +52,7 @@ namespace DrawArrow
         void OpenRankings(GameMode? mode)
         {
             starRaceOpen = true;
-            SelectRanking(Array.IndexOf(RankingTabs, mode) >= 0 ? mode : GameMode.Classic);
+            SelectRanking(Array.IndexOf(RankedModes, mode) >= 0 ? mode : GameMode.Classic);
         }
 
         void SelectRanking(GameMode? mode)
@@ -95,7 +96,7 @@ namespace DrawArrow
                     Progress.rankedDailyMilliseconds = time;
                 }
             }
-            else if (Array.IndexOf(RankingTabs, (GameMode?)Mode) >= 0)
+            else if (Array.IndexOf(RankedModes, (GameMode?)Mode) >= 0)
                 Progress.rankedLevels[(int)Mode] = Mathf.Max(Progress.rankedLevels[(int)Mode], LevelIndex + 1);
         }
 
@@ -108,7 +109,7 @@ namespace DrawArrow
 
         async Task SyncRankedWinAsync(GameMode mode)
         {
-            if (string.IsNullOrEmpty(Application.cloudProjectId) || Array.IndexOf(RankingTabs, (GameMode?)mode) < 0) return;
+            if (string.IsNullOrEmpty(Application.cloudProjectId) || Array.IndexOf(RankedModes, (GameMode?)mode) < 0) return;
             await SyncRankingAsync(mode);
             if (this && mode == GameMode.Classic && FeatureUnlocks.StarRaceUnlocked(Progress))
                 await SyncRankingAsync(null);
@@ -116,41 +117,69 @@ namespace DrawArrow
 
         async Task SyncRankingAsync(GameMode? mode)
         {
-            await starRaceRequests.WaitAsync();
+            using var timeout = new CancellationTokenSource(RankingRequestTimeout);
+            bool entered = false;
             try
             {
-                if (this) await SubmitRankingScoreAsync(mode);
+                await starRaceRequests.WaitAsync(timeout.Token);
+                entered = true;
+                if (this) await SubmitRankingScoreAsync(mode, timeout.Token);
             }
             catch (Exception error)
             {
                 Debug.LogWarning("Ranking score not synced: " + error.Message);
             }
-            finally { starRaceRequests.Release(); }
+            finally
+            {
+                timeout.Cancel();
+                if (entered) starRaceRequests.Release();
+            }
         }
 
-        static async Task ConnectStarRaceAsync()
+        static async Task AwaitRankingRequest(Task operation, CancellationToken cancellation)
         {
-            if (UnityServices.State != ServicesInitializationState.Initialized)
-                await UnityServices.InitializeAsync();
-            if (!AuthenticationService.Instance.IsSignedIn)
-                await AuthenticationService.Instance.SignInAnonymouslyAsync();
+            if (await Task.WhenAny(operation, Task.Delay(Timeout.Infinite, cancellation)) != operation)
+            {
+                // Unity's API may still complete after the menu stops waiting.
+                _ = operation.ContinueWith(faulted => { _ = faulted.Exception; }, CancellationToken.None,
+                    TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+                cancellation.ThrowIfCancellationRequested();
+            }
+            await operation;
         }
 
-        async Task SubmitRankingScoreAsync(GameMode? mode)
+        static async Task<T> AwaitRankingRequest<T>(Task<T> operation, CancellationToken cancellation)
+        {
+            await AwaitRankingRequest((Task)operation, cancellation);
+            return await operation;
+        }
+
+        static async Task ConnectStarRaceAsync(CancellationToken cancellation)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            if (UnityServices.State != ServicesInitializationState.Initialized)
+                await AwaitRankingRequest(UnityServices.InitializeAsync(), cancellation);
+            cancellation.ThrowIfCancellationRequested();
+            if (!AuthenticationService.Instance.IsSignedIn)
+                await AwaitRankingRequest(AuthenticationService.Instance.SignInAnonymouslyAsync(), cancellation);
+        }
+
+        async Task SubmitRankingScoreAsync(GameMode? mode, CancellationToken cancellation)
         {
             string period = RankingPeriod(mode, DateTime.UtcNow);
             int score = RankingScore(mode, period);
             if (score <= 0) return;
             string name = NormalizeProfileName(Progress.playerName);
             int avatar = Progress.avatarIndex;
-            await ConnectStarRaceAsync();
+            await ConnectStarRaceAsync(cancellation);
             if (!this || period != RankingPeriod(mode, DateTime.UtcNow)) return;
             string id = RankingId(mode);
             string key = AuthenticationService.Instance.PlayerId + "/" + id;
             var snapshot = (period, score, name, avatar);
             if (rankingSubmissions.TryGetValue(key, out var submitted) && snapshot == submitted) return;
-            await LeaderboardsService.Instance.AddPlayerScoreAsync(id, score,
-                new AddPlayerScoreOptions { Metadata = new StarRaceProfile { name = name, avatar = avatar } });
+            cancellation.ThrowIfCancellationRequested();
+            await AwaitRankingRequest(LeaderboardsService.Instance.AddPlayerScoreAsync(id, score,
+                new AddPlayerScoreOptions { Metadata = new StarRaceProfile { name = name, avatar = avatar } }), cancellation);
             rankingSubmissions[key] = snapshot;
         }
 
@@ -160,44 +189,73 @@ namespace DrawArrow
             starRaceLoading = true;
             starRaceError = null;
             var mode = rankingMode;
-            await starRaceRequests.WaitAsync();
+            using var timeout = new CancellationTokenSource(RankingRequestTimeout);
+            bool entered = false;
             try
             {
+                await starRaceRequests.WaitAsync(timeout.Token);
+                entered = true;
                 if (!this) return;
                 if (string.IsNullOrEmpty(Application.cloudProjectId))
                 {
                     starRaceError = "Online rankings are not configured yet.";
                     return;
                 }
-                await ConnectStarRaceAsync();
+                await ConnectStarRaceAsync(timeout.Token);
                 string id = RankingId(mode);
-                await SubmitRankingScoreAsync(mode);
-                var entries = new List<LeaderboardEntry>(RankingLimit);
-                while (entries.Count < RankingLimit)
-                {
-                    var page = await LeaderboardsService.Instance.GetScoresAsync(id,
-                        new GetScoresOptions { Offset = entries.Count, Limit = RankingFetchSize, IncludeMetadata = true });
-                    if (!this || rankingMode != mode) return;
-                    entries.AddRange(page.Results);
-                    if (page.Results.Count < RankingFetchSize || entries.Count >= page.Total) break;
-                }
-                LeaderboardEntry playerEntry = null;
                 try
                 {
-                    playerEntry = await LeaderboardsService.Instance.GetPlayerScoreAsync(id);
+                    await SubmitRankingScoreAsync(mode, timeout.Token);
+                }
+                catch (Exception error) when (!timeout.IsCancellationRequested)
+                {
+                    Debug.LogWarning("Ranking score not synced: " + error.Message);
+                }
+
+                try
+                {
+                    timeout.Token.ThrowIfCancellationRequested();
+                    var playerEntry = await AwaitRankingRequest(LeaderboardsService.Instance.GetPlayerScoreAsync(id), timeout.Token);
+                    if (!this || rankingMode != mode) return;
+                    starRacePlayerEntry = playerEntry;
                 }
                 catch (LeaderboardsException error) when (error.Reason == LeaderboardsExceptionReason.EntryNotFound ||
                     error.Reason == LeaderboardsExceptionReason.ScoreSubmissionRequired)
                 {
                     // The player can browse the leaderboard before submitting a score.
                 }
+                catch (Exception error) when (!timeout.IsCancellationRequested)
+                {
+                    Debug.LogWarning("Could not load player rank: " + error.Message);
+                }
+                if (!this || rankingMode != mode) return;
+
+                var entries = new List<LeaderboardEntry>(RankingLimit);
+                while (entries.Count < RankingLimit)
+                {
+                    timeout.Token.ThrowIfCancellationRequested();
+                    var page = await AwaitRankingRequest(LeaderboardsService.Instance.GetScoresAsync(id,
+                        new GetScoresOptions { Offset = entries.Count, Limit = RankingFetchSize, IncludeMetadata = true }), timeout.Token);
+                    if (!this || rankingMode != mode) return;
+                    entries.AddRange(page.Results);
+                    if (page.Results.Count < RankingFetchSize || entries.Count >= page.Total) break;
+                }
                 if (!this || rankingMode != mode) return;
                 starRaceEntries = entries;
-                starRacePlayerEntry = playerEntry;
+                if (starRacePlayerEntry == null)
+                {
+                    string playerId = AuthenticationService.Instance.PlayerId;
+                    starRacePlayerEntry = entries.Find(entry => entry.PlayerId == playerId);
+                }
+            }
+            catch (OperationCanceledException) when (timeout.IsCancellationRequested)
+            {
+                if (this && rankingMode == mode)
+                    starRaceError = "Connection timed out. Tap Refresh to try again.";
             }
             catch (Exception error)
             {
-                if (this)
+                if (this && rankingMode == mode)
                 {
                     starRaceError = "Could not load rankings. Tap Refresh to try again.";
                     Debug.LogWarning("Star Race rankings: " + error.Message);
@@ -205,8 +263,9 @@ namespace DrawArrow
             }
             finally
             {
+                timeout.Cancel();
                 starRaceLoading = false;
-                starRaceRequests.Release();
+                if (entered) starRaceRequests.Release();
                 if (this && starRaceOpen && rankingMode != mode) _ = RefreshStarRaceAsync();
             }
         }

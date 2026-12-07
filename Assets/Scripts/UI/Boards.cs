@@ -64,7 +64,12 @@ namespace DrawArrow
             else if(Links!=null)DrawLinks(r);
             else if(Schulte!=null)DrawSchulte(r);
         }
-        bool CanInteract=>!won&&!failed&&!paused&&!RewardAdPending&&!resultTransition.Pending&&!modalHelp&&!LevelToolsOpen;
+        const float ArrowAppearanceStagger = .36f;
+        const float ArrowAppearanceFade = .25f;
+        float arrowAppearanceStart = float.PositiveInfinity;
+        bool ArrowsAreAppearing => Arrows != null && !Arrows.Cube &&
+            Time.unscaledTime < arrowAppearanceStart + ArrowAppearanceStagger + ArrowAppearanceFade;
+        bool CanInteract=>!won&&!failed&&!paused&&!RewardAdPending&&!resultTransition.Pending&&!modalHelp&&!LevelToolsOpen&&hardLevelClearRate==0&&!ArrowsAreAppearing;
         Vector3 RotatePoint(Vector3 p)
         {
             var center=new Vector3((Level.width-1)*.5f,(Level.height-1)*.5f,(Level.depth-1)*.5f);
@@ -81,13 +86,19 @@ namespace DrawArrow
             bool tutorialBlocksBoard = (TeachingArrowSwitch && SwitchTutorialArrow < 0) ||
                 (TeachingWorkshop && workshopTutorial == WorkshopTutorialStep.ChooseTool);
             boardCell=BoardLayout.FitBestOrientation(r, Arrows.ContentBounds, out rotateArrowBoard,
-                Arrows.Cube || Level.keepBoardOrientation, Arrows.ReferenceBounds) * zoom;
+                Arrows.Cube || Level.PreserveBoardOrientation, Arrows.ReferenceBounds) * zoom;
             projectedCenter=r.center+pan;
             if(!CanInteract || tutorialBlocksBoard)CancelArrowPress();
             arrowPress.Tick(Time.unscaledTime);
             if(Arrows.Cube){if(!cubeArtwork)cubeArtwork=gameObject.AddComponent<CubeArtRenderer>();cubeArtwork.Draw(r,Arrows,yaw,pitch,roll,zoom,hint,hintUntil);}
             else if (e.type == EventType.Repaint)
             {
+                float now = Time.unscaledTime;
+                if (float.IsPositiveInfinity(arrowAppearanceStart))
+                    arrowAppearanceStart = now;
+                float appearanceElapsed = now - arrowAppearanceStart;
+                bool appearing = ArrowsAreAppearing;
+                float boardHeight = Mathf.Max(1, (rotateArrowBoard ? Arrows.ContentBounds.width : Arrows.ContentBounds.height) * boardCell);
                 if (!cachedProjectionCenter.Equals(projectedCenter) ||
                     cachedProjectionCell != boardCell || cachedProjectionRotation != rotateArrowBoard)
                 {
@@ -100,7 +111,19 @@ namespace DrawArrow
                 if (Arrows.SwitchGates != null) DrawArrowSwitchGates();
                 if (Arrows.Chameleon != null) DrawChameleonGates();
                 for (int i = 0; i < Arrows.Active.Length; i++)
-                    if (Arrows.Active[i] && i != PreviewArrow) DrawArrowPath(i);
+                {
+                    if (!Arrows.Active[i] || i == PreviewArrow) continue;
+                    if (!appearing)
+                    {
+                        DrawArrowPath(i);
+                        continue;
+                    }
+
+                    float row = Mathf.Clamp01(.5f + (Project(Arrows.Head(i)).y - projectedCenter.y) / boardHeight);
+                    float reveal = Mathf.Clamp01((appearanceElapsed - row * ArrowAppearanceStagger) / ArrowAppearanceFade);
+                    if (reveal > 0)
+                        DrawArrowPath(i, colorOverride: Ink.WithAlpha(ArrowColor(i), Mathf.SmoothStep(0, 1, reveal)));
+                }
                 if (victoryPhase != VictoryPhase.Flight)
                     foreach(var f in flying)DrawArrowPath(f.id,f.elapsed);
                 if(PreviewArrow>=0&&Arrows.Active[PreviewArrow])DrawArrowPath(PreviewArrow);
@@ -677,7 +700,7 @@ namespace DrawArrow
         void DrawOcta(Rect r)
         {
             var bounds = new Rect(0, 0, Level.width - 1, Level.height - 1);
-            float cell = BoardLayout.FitBestOrientation(r, bounds, out bool rotate, Level.keepBoardOrientation);
+            float cell = BoardLayout.FitBestOrientation(r, bounds, out bool rotate, Level.PreserveBoardOrientation);
             Vector2 GridPoint(int index) => BoardLayout.ProjectOriented(new Vector2(index % Level.width, index / Level.width),
                 bounds, r.center, cell, rotate);
             for(int y=0;y<Level.height;y++)for(int x=0;x<Level.width;x++)Ink.Circle(GridPoint(y*Level.width+x),Mathf.Min(2,cell*.10f),Ink.Hex("E4E8DE"));

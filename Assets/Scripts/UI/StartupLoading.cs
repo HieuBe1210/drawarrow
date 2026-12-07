@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace DrawArrow
@@ -7,12 +8,20 @@ namespace DrawArrow
         static readonly Color LoadingPaper = Ink.Hex("F4F2F8");
         static readonly Color LoadingPurple = Ink.Hex("4F4ABD");
         static readonly Color LoadingSlate = Ink.Hex("57618C");
-        static readonly Color LoadingWire = Ink.Hex("A6AAC4");
-        static readonly Vector2 LoadingBoardCenter = new Vector2(540, 935);
-        static readonly Vector2[] LoadingArrowPositions =
-        {
-            Vector2.down, Vector2.right, Vector2.up, Vector2.left
-        };
+        const float LoadingShapeHold = .42f;
+        const float LoadingFlightSpeedMultiplier = .3f;
+        const float LoadingFlightDuration = .16f / LoadingFlightSpeedMultiplier;
+        const float LoadingShapeGap = .18f;
+        static readonly int[] LoadingShapeLevels = { 5, 10, 15 };
+        static readonly Rect LoadingShapeViewport = new Rect(0, 575, Width, 744);
+        static readonly Rect LoadingShapeFit = new Rect(150, 60, Width - 300, 624);
+        readonly List<Vector3> loadingArrowPoints = new List<Vector3>();
+        readonly List<(ArrowMotionPath Path, Vector2 Direction, float Travel, Color Color)> loadingArrows =
+            new List<(ArrowMotionPath, Vector2, float, Color)>();
+        float loadingShapeStart = float.NegativeInfinity;
+        int loadingShapeIndex;
+        Rect loadingBoardBounds;
+        float loadingBoardCell;
 
         void DrawStartupLoading(float progress)
         {
@@ -32,37 +41,7 @@ namespace DrawArrow
                 132, Ink.Hex("242944"), TextAnchor.MiddleCenter, true);
             Ink.Arrow(new Vector2(245, 528), new Vector2(714, 528), 13, LoadingPurple);
 
-            const float step = 224;
-            for (int row = -1; row <= 1; row++)
-            {
-                var across = LoadingBoardCenter + new Vector2(0, row * step);
-                var down = LoadingBoardCenter + new Vector2(row * step, 0);
-                Ink.Line(across - Vector2.right * step, across + Vector2.right * step, 15, LoadingWire);
-                Ink.Line(down - Vector2.up * step, down + Vector2.up * step, 15, LoadingWire);
-            }
-            for (int y = -1; y <= 1; y += 2)
-            for (int x = -1; x <= 1; x += 2)
-            {
-                var corner = LoadingBoardCenter + step * new Vector2(x, y);
-                DrawLoadingTile(corner, 112, Ink.Hex("E9E8F1"), false);
-                Ink.Circle(corner, 20, Ink.Hex("7883A9"));
-            }
-
-            float phase = Mathf.Repeat(Time.unscaledTime / .38f, LoadingArrowPositions.Length);
-            int active = Mathf.FloorToInt(phase);
-            for (int index = 0; index < LoadingArrowPositions.Length; index++)
-            {
-                var direction = LoadingArrowPositions[index];
-                var position = LoadingBoardCenter + step * direction;
-                float light = index == active ? .55f + .45f * Mathf.Sin(Mathf.PI * (phase - active)) : 0;
-                DrawLoadingTile(position, 142, Color.Lerp(Ink.Hex("EBEAF3"), Ink.Hex("9D98F0"), light), index == active);
-                var arrowDirection = direction == Vector2.left ? Vector2.right : direction;
-                Ink.Arrow(position - arrowDirection * 30, position + arrowDirection * 30, 12,
-                    Color.Lerp(LoadingSlate, Color.white, light));
-            }
-
-            DrawLoadingTile(LoadingBoardCenter, 178, LoadingPurple, true);
-            Ink.Arrow(LoadingBoardCenter - Vector2.right * 47, LoadingBoardCenter + Vector2.right * 47, 17, Color.white);
+            DrawLoadingShape();
             Ink.TextAt(new Rect(120, 1340, 840, 104), "Loading…", 58,
                 LoadingSlate, TextAnchor.MiddleCenter, true);
             Ink.Card(new Rect(138, 1478, 804, 74), Ink.Hex("DDDCE9"), 37);
@@ -70,14 +49,66 @@ namespace DrawArrow
             GUI.matrix = previousMatrix;
         }
 
-        static void DrawLoadingTile(Vector2 center, float size, Color fill, bool lit)
+        Vector2 ProjectLoadingPoint(Vector3 point) =>
+            BoardLayout.ProjectOriented(new Vector2(point.x, point.y), loadingBoardBounds,
+                LoadingShapeFit.center, loadingBoardCell, false);
+
+        void PrepareLoadingShape(int number)
         {
-            var tile = new Rect(center.x - size * .5f, center.y - size * .5f, size, size);
-            float radius = size * .28f;
-            var shadow = new Rect(tile.x - 4, tile.y + 13, size + 8, size + 6);
-            Ink.Card(shadow, Ink.WithAlpha(lit ? LoadingPurple : LoadingSlate, .16f), radius + 5);
-            Ink.Card(tile, Color.Lerp(fill, Color.white, .72f), radius);
-            Ink.Card(new Rect(tile.x + 3, tile.y + 4, size - 6, size - 7), fill, radius - 3);
+            var level = CircuitLevels.Load(GameMode.Classic, number - 1);
+            var board = new ArrowBoard(level, fitInitialGaps: true);
+            loadingBoardBounds = board.ContentBounds;
+            loadingBoardCell = BoardLayout.FitScale(LoadingShapeFit, loadingBoardBounds);
+            var clip = new Rect(Vector2.zero, LoadingShapeViewport.size);
+            loadingArrows.Clear();
+            foreach (int index in level.solution)
+            {
+                var exit = board.Direction(index);
+                var direction = BoardLayout.ScreenDirection(new Vector2(exit.x, exit.y), false).normalized;
+                var route = new ArrowMotionPath(board.Paths[index], exit, 0);
+                float distance = BoardLayout.RayDistanceToEdge(ProjectLoadingPoint(board.Head(index)), direction, clip);
+                float travel = (distance + 24) / loadingBoardCell + route.Length;
+                var color = Color.Lerp(LoadingPurple, LoadingSlate, (index % 7) / 9f);
+                loadingArrows.Add((route, direction, travel, color));
+            }
+        }
+
+        void DrawLoadingShape()
+        {
+            float now = Time.unscaledTime;
+            if (float.IsNegativeInfinity(loadingShapeStart))
+            {
+                loadingShapeStart = now;
+                loadingShapeIndex = Random.Range(0, LoadingShapeLevels.Length);
+                PrepareLoadingShape(LoadingShapeLevels[loadingShapeIndex]);
+            }
+            float time = now - loadingShapeStart;
+            float duration = LoadingShapeHold + loadingArrows.Count * LoadingFlightDuration + LoadingShapeGap;
+            if (time >= duration)
+            {
+                loadingShapeStart = now;
+                time = 0;
+                loadingShapeIndex = (loadingShapeIndex + 1) % LoadingShapeLevels.Length;
+                PrepareLoadingShape(LoadingShapeLevels[loadingShapeIndex]);
+            }
+
+            float flightSlot = (time - LoadingShapeHold) / LoadingFlightDuration;
+            int flyingIndex = Mathf.Max(-1, Mathf.FloorToInt(flightSlot));
+            float width = Mathf.Clamp(loadingBoardCell * .25f, 2, 5);
+            float tipLength = Mathf.Min(loadingBoardCell * .59f, width * 3.8f);
+            GUI.BeginGroup(LoadingShapeViewport);
+            for (int i = Mathf.Max(0, flyingIndex); i < loadingArrows.Count; i++)
+            {
+                var arrow = loadingArrows[i];
+                float t = i == flyingIndex ? flightSlot - flyingIndex : 0;
+                float travel = arrow.Travel * t * t;
+                arrow.Path.Slice(travel, loadingArrowPoints, width * .3f / loadingBoardCell);
+                for (int j = 1; j < loadingArrowPoints.Count; j++)
+                    Ink.Line(ProjectLoadingPoint(loadingArrowPoints[j - 1]), ProjectLoadingPoint(loadingArrowPoints[j]), width, arrow.Color);
+                var head = ProjectLoadingPoint(arrow.Path.Sample(arrow.Path.Length + travel));
+                CircuitStyle.ArrowHead(head, arrow.Direction, tipLength, width, arrow.Color);
+            }
+            GUI.EndGroup();
         }
 
         static void DrawLoadingCircuit(bool bottom)

@@ -29,7 +29,8 @@ namespace DrawArrow
             Ink.Button(rect, label, color, Color.white, size);
 
         internal static bool IconButton(Rect rect, string icon, string caption = null) =>
-            Ink.Button(rect, caption ?? Glyph(icon), Accent, Color.white, caption == null ? 42 : 26);
+            Ink.Button(rect, caption ?? Glyph(icon), Accent, Color.white,
+                Mathf.RoundToInt((caption == null ? 42 : 26) * Mathf.Min(rect.width, rect.height) / 94));
 
         static string Glyph(string icon)
         {

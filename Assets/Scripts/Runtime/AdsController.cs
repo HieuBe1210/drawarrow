@@ -49,12 +49,14 @@ namespace DrawArrow
         public bool StoreOpen { get; set; }
         public bool Blocking => startup || fullScreen || consentOpen;
         public bool StartupLoading => startup;
+        static bool UseFixedStartupTime => LevelTestToolsSettings.Enabled;
         float startupAdPhaseAt = -1;
         public float StartupProgress
         {
             get
             {
                 float elapsed = Now - sessionStart;
+                if (UseFixedStartupTime) return Mathf.Clamp01(elapsed / StartupMinimumTime);
                 float phaseProgress = startupAdPhaseAt < 0
                     ? Mathf.Lerp(.08f, .72f, Mathf.Clamp01(elapsed / StartupConfigTimeout))
                     : Mathf.Lerp(.72f, .97f, Mathf.Clamp01((Now - startupAdPhaseAt) / StartupConfigTimeout));
@@ -166,27 +168,30 @@ namespace DrawArrow
         IEnumerator OpenGame(bool alreadyPlaying)
         {
             startup = true;
+            if (!UseFixedStartupTime)
+            {
 #if UNITY_IOS && !UNITY_EDITOR
-            if (Online)
-            {
-                EnsureSdk();
-                while (iosPrivacyPending) yield return null;
-            }
+                if (Online)
+                {
+                    EnsureSdk();
+                    while (iosPrivacyPending) yield return null;
+                }
 #endif
-            float deadline = Now + StartupConfigTimeout;
-            while (Automatic && !configReady && Now < deadline) yield return null;
-            startupAdPhaseAt = Now;
+                float deadline = Now + StartupConfigTimeout;
+                while (Automatic && !configReady && Now < deadline) yield return null;
+                startupAdPhaseAt = Now;
 
-            if (CanOpen(false))
-            {
-                RunFullScreen(config.Unit("aoa"), Format.Open, 8, () => CanOpen(false), null);
-                while (fullScreen) yield return null;
-            }
-            else if (Automatic && StartupCountEligible && HasPanel())
-            {
-                deadline = Now + 4;
-                while (Automatic && !PanelVisible && Now < deadline) yield return null;
-                if (PanelVisible) yield return new WaitForSecondsRealtime(2);
+                if (CanOpen(false))
+                {
+                    RunFullScreen(config.Unit("aoa"), Format.Open, 8, () => CanOpen(false), null);
+                    while (fullScreen) yield return null;
+                }
+                else if (Automatic && StartupCountEligible && HasPanel())
+                {
+                    deadline = Now + 4;
+                    while (Automatic && !PanelVisible && Now < deadline) yield return null;
+                    if (PanelVisible) yield return new WaitForSecondsRealtime(2);
+                }
             }
             while (Now - sessionStart < StartupMinimumTime) yield return null;
             startup = false;

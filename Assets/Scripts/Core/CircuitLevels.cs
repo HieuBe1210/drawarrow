@@ -14,6 +14,7 @@ namespace DrawArrow
         const int ArrowWorkshopShardSize = 100;
         static readonly int[] classicArrowCounts = new int[MainSetCount];
         static string classicHardFlags;
+        static ClassicBlockingLayout[] classicBlockingLayouts;
         static ImportedLevelPack importedPack;
         static string loadedResource;
         static int[] dailyLevelOrder;
@@ -26,6 +27,27 @@ namespace DrawArrow
         sealed class ImportedLevelPack
         {
             public LevelData[] levels;
+        }
+
+        [Serializable]
+        sealed class ClassicBlockingPack
+        {
+            public ClassicBlockingLayout[] levels;
+        }
+
+        [Serializable]
+        sealed class ClassicBlockingLayout
+        {
+            public int index;
+            public int[] reversed, removed, solution;
+            public ClassicPathPatch[] patches;
+        }
+
+        [Serializable]
+        sealed class ClassicPathPatch
+        {
+            public int arrow;
+            public int[] points;
         }
 
         [Serializable]
@@ -52,6 +74,7 @@ namespace DrawArrow
             arrowWorkshopPackStart = -1;
             Array.Clear(classicArrowCounts, 0, classicArrowCounts.Length);
             classicHardFlags = null;
+            classicBlockingLayouts = null;
         }
 
         static LevelData LoadSetZero(int index)
@@ -95,6 +118,54 @@ namespace DrawArrow
         {
             if (classicArrowCounts[index] == 0) LoadSetZero(index);
             return classicArrowCounts[index];
+        }
+
+        static LevelData LoadClassic(int index)
+        {
+            var level = LoadSetZero(index);
+            if (classicBlockingLayouts == null)
+            {
+                var asset = Resources.Load<TextAsset>("Circuit/ClassicBlockingLayouts");
+                var pack = asset != null ? JsonUtility.FromJson<ClassicBlockingPack>(asset.text) : null;
+                if (asset != null) Resources.UnloadAsset(asset);
+                if (pack?.levels == null)
+                    throw new InvalidOperationException("Missing or invalid Classic blocking layouts.");
+
+                var layouts = new ClassicBlockingLayout[MainSetCount];
+                foreach (var entry in pack.levels)
+                    layouts[entry.index] = entry;
+                classicBlockingLayouts = layouts;
+            }
+
+            var layout = classicBlockingLayouts[index];
+            if (layout == null) return level;
+
+            // Daily shares the source pack, so build a separate Classic board.
+            var arrows = (ArrowData[])level.arrows.Clone();
+            foreach (int arrow in layout.reversed)
+            {
+                var points = (int[])arrows[arrow].points.Clone();
+                Array.Reverse(points);
+                arrows[arrow] = arrows[arrow].WithPath(points, level.width);
+            }
+            foreach (var patch in layout.patches)
+                arrows[patch.arrow] = arrows[patch.arrow].WithPath(patch.points, level.width);
+
+            if (layout.removed is { Length: > 0 })
+            {
+                var remaining = new ArrowData[arrows.Length - layout.removed.Length];
+                int skipped = 0;
+                for (int i = 0; i < arrows.Length; i++)
+                {
+                    if (skipped < layout.removed.Length && layout.removed[skipped] == i)
+                        skipped++;
+                    else
+                        remaining[i - skipped] = arrows[i];
+                }
+                arrows = remaining;
+            }
+
+            return level.WithArrows(arrows, layout.solution);
         }
 
         public static int DailyLevelIndex(DateTime date)
@@ -142,6 +213,7 @@ namespace DrawArrow
 
             return mode switch
             {
+                GameMode.Classic => LoadClassic(index),
                 GameMode.ArrowSwitch => LoadArrowSwitch(index),
                 GameMode.ArrowWorkshop => LoadArrowWorkshop(index),
                 GameMode.ArrowChameleon => LoadArrowChameleon(index),

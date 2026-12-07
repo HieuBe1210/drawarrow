@@ -15,7 +15,23 @@ namespace DrawArrow
         public static bool IsTimed(GameMode m) => m == GameMode.TimeAttack || m == GameMode.SharkRush || m == GameMode.Battle;
     }
 
-    [Serializable] public class ArrowData { public int[] points; public int color, special; public string param, kind; public int dx, dy, dx2, dy2; public bool open; }
+    [Serializable] public class ArrowData
+    {
+        public int[] points;
+        public int color, special;
+        public string param, kind;
+        public int dx, dy, dx2, dy2;
+        public bool open;
+
+        internal ArrowData WithPath(int[] path, int width)
+        {
+            var arrow = (ArrowData)MemberwiseClone();
+            arrow.points = path;
+            arrow.dx = path[0] % width - path[1] % width;
+            arrow.dy = path[0] / width - path[1] / width;
+            return arrow;
+        }
+    }
     [Serializable] public class TurnData { public int x, y, dx, dy; }
     [Serializable] public class PortalData { public int a, b; }
     [Serializable] public class PointData { public float x, y; public Vector2 V => new Vector2(x,y); }
@@ -34,8 +50,17 @@ namespace DrawArrow
         public float arrowVisualScale;
         public float[] packedFitBounds;
         public bool followDiagonalPaths, keepBoardOrientation;
+        public bool PreserveBoardOrientation => keepBoardOrientation || category == "shape";
         public ArrowData[] arrows; public TurnData[] turns; public PortalData[] portals;
         public PairData[] pairs; public PointData[] nodes; public EdgeData[] edges; public int[] solution;
+
+        internal LevelData WithArrows(ArrowData[] newArrows, int[] newSolution)
+        {
+            var level = (LevelData)MemberwiseClone();
+            level.arrows = newArrows;
+            level.solution = newSolution;
+            return level;
+        }
     }
     [Serializable] public sealed class ArrowSwitchLevelData : LevelData
     {
@@ -53,6 +78,7 @@ namespace DrawArrow
     }
     [Serializable] public class ProgressData
     {
+        internal const int ProfileAvatarCount = 16;
         public int[] levels = new int[Modes.Names.Length]; public int coins = 250, wins, streak, bestStreak, hintsUsed,mainLevelsCompleted;
         public int SelectedClassicIndex
         {
@@ -143,12 +169,13 @@ namespace DrawArrow
     public static class SaveStore
     {
         const string Key = "drawarrow.progress.v1";
+        static readonly System.Random DefaultProfileRandom = new System.Random();
         static readonly string[] DefaultNameAdjectives = { "Swift", "Bright", "Lucky", "Quiet", "Clever", "Sunny" };
         static readonly string[] DefaultNameAnimals = { "Fox", "Panda", "Otter", "Owl", "Gecko", "Rabbit" };
 
         static string CreateDefaultPlayerName()
         {
-            var random = new System.Random();
+            var random = DefaultProfileRandom;
             string adjective = DefaultNameAdjectives[random.Next(DefaultNameAdjectives.Length)];
             string animal = DefaultNameAnimals[random.Next(DefaultNameAnimals.Length)];
             return $"{adjective}{animal}{random.Next(1000, 10000)}";
@@ -198,16 +225,23 @@ namespace DrawArrow
                     else if(!json.Contains("\"hintEconomyVersion\""))p.hintEconomyVersion=1;
                     HintEconomy.UpgradeSave(p);
                     p.freeHints=Mathf.Max(0,p.freeHints);
-                    if (string.IsNullOrWhiteSpace(p.playerName))
-                    {
-                        p.playerName = CreateDefaultPlayerName();
-                        Save(p);
-                    }
+                    bool needsName = string.IsNullOrWhiteSpace(p.playerName);
+                    bool needsAvatar = !json.Contains("\"avatarIndex\"") ||
+                        (uint)p.avatarIndex >= ProgressData.ProfileAvatarCount;
+                    if (needsName) p.playerName = CreateDefaultPlayerName();
+                    if (needsAvatar) p.avatarIndex = DefaultProfileRandom.Next(ProgressData.ProfileAvatarCount);
+                    if (needsName || needsAvatar) Save(p);
                     return p;
                 }
             }
             catch(Exception) { }
-            return new ProgressData { playerName = CreateDefaultPlayerName() };
+            var fresh = new ProgressData
+            {
+                playerName = CreateDefaultPlayerName(),
+                avatarIndex = DefaultProfileRandom.Next(ProgressData.ProfileAvatarCount)
+            };
+            Save(fresh);
+            return fresh;
         }
         public static void Save(ProgressData p) { PlayerPrefs.SetString(Key,JsonUtility.ToJson(p)); PlayerPrefs.Save(); }
     }

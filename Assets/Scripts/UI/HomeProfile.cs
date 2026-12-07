@@ -10,7 +10,7 @@ namespace DrawArrow
         const int VisibleAvatarRows = 2;
         const float AvatarRowHeight = 174;
         const string ProfileNameControl = "ProfileName";
-        static readonly string[] AvatarColors =
+        static readonly string[] AvatarColors = new string[ProgressData.ProfileAvatarCount]
         {
             "7560C7", "2C857B", "C36D47", "427AB0",
             "AC5586", "80714D", "586AB3", "477B5B",

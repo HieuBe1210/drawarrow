@@ -22,18 +22,24 @@ namespace DrawArrow
         float yaw=-35,pitch=22,roll,zoom=1;Vector2 pan,lastPointer;bool draggingBoard;string toast="";float toastUntil;int urgentIndex=-1,countdownDeadline;
         AudioSource audioSource;readonly Dictionary<string,AudioClip> sounds=new Dictionary<string,AudioClip>();
         readonly List<FlyingArrow> flying=new List<FlyingArrow>();
+        const float ArrowComboWindow = 2.5f;
+        int arrowCombo;
+        float lastComboClear;
+        float arrowComboHorizontalOffset;
         const float HeartBreakDuration = .44f;
         readonly float[] heartBreakStarted = { float.NegativeInfinity, float.NegativeInfinity, float.NegativeInfinity };
         float HeartBreakProgress(int index) => Mathf.Clamp01((Time.unscaledTime - heartBreakStarted[index]) / HeartBreakDuration);
         enum VictoryPhase { None, Flight, Confetti }
-        const float VictoryConfettiDuration = .68f;
+        const float VictoryConfettiDuration = 1.5f;
         VictoryPhase victoryPhase;
         int victoryFinalArrow = -1;
         float victoryConfettiElapsed;
         bool WinPopupVisible => won && victoryPhase == VictoryPhase.None;
         int newlyUnlockedFeatureLevel;
         const string RateUsShownKey = "arrow_tidy_rate_us_shown";
+        const string HardLevelRateSeedKey = "arrow.hard_level_rate_seed";
         bool rateUsPending;
+        int hardLevelClearRate;
         sealed class FlyingArrow{public int id;public float elapsed;}
         readonly HashSet<int> collidedArrows=new HashSet<int>();
         readonly Dictionary<int,BlockedFlight> blockedFlights=new Dictionary<int,BlockedFlight>();
@@ -173,7 +179,7 @@ namespace DrawArrow
                 foreach(int id in finished)blockedFlights.Remove(id);
             }
             if(!Progress.sound&&audioSource.isPlaying)audioSource.Stop();
-            if(page==Page.Game&&!paused&&!won&&!failed&&!LevelToolsOpen)
+            if(page==Page.Game&&!paused&&!won&&!failed&&!LevelToolsOpen&&hardLevelClearRate==0&&!ArrowsAreAppearing)
             {
                 elapsed+=Time.unscaledDeltaTime;
                 if(Modes.IsTimed(Mode))
@@ -189,6 +195,7 @@ namespace DrawArrow
         void ReturnHome()
         {
             newlyUnlockedFeatureLevel = 0;
+            hardLevelClearRate = 0;
             resultTransition.Clear();
             hintRequestVersion++;
             CloseLevelTestTools();
@@ -225,6 +232,23 @@ namespace DrawArrow
             won=false;failed=true;toast="No hearts left.";yield return new WaitForSecondsRealtime(1.6f);ScreenCapture.CaptureScreenshot(Path.Combine(directory,"Modal-Fail.png"));yield return null;
             File.WriteAllText(Path.Combine(directory,"smoke.json"),"{\"passed\":true,\"modes\":"+checkedModes+",\"artThemes\":3}");yield return new WaitForSeconds(1);Application.Quit();
         }
+        static int GetHardLevelClearRate(int index)
+        {
+            if (!PlayerPrefs.HasKey(HardLevelRateSeedKey))
+            {
+                PlayerPrefs.SetInt(HardLevelRateSeedKey, BitConverter.ToInt32(Guid.NewGuid().ToByteArray(), 0));
+                PlayerPrefs.Save();
+            }
+
+            unchecked
+            {
+                uint value = (uint)PlayerPrefs.GetInt(HardLevelRateSeedKey) + (uint)index * 0x9E3779B9u;
+                value = (value ^ (value >> 16)) * 0x7FEB352Du;
+                value = (value ^ (value >> 15)) * 0x846CA68Bu;
+                return 80 + (int)((value ^ (value >> 16)) % 11);
+            }
+        }
+
         public void StartGame(GameMode mode,int index=-1)
         {
             if (!CircuitLevels.SupportsMode(mode)) { Notify("Coming soon"); return; }
@@ -239,6 +263,8 @@ namespace DrawArrow
             hintRequestVersion++;winHintReward=0;
             resultTransition.Clear();
             CancelArrowPress();
+            arrowCombo = 0;
+            arrowAppearanceStart = float.PositiveInfinity;
             Mode=mode;LevelIndex=index<0?(mode==GameMode.Classic?ActiveMainLevel:Progress.levels[(int)mode]):index;
             if(mode!=GameMode.Daily)LevelIndex=Mathf.Clamp(LevelIndex,0,CircuitLevels.LevelCount(mode)-1);
             if (mode == GameMode.Daily)
@@ -246,6 +272,9 @@ namespace DrawArrow
                 dailyDate = DateTime.UtcNow.Date;
                 LevelIndex = CircuitLevels.DailyLevelIndex(dailyDate);
             }
+            hardLevelClearRate = mode == GameMode.Classic && CircuitLevels.IsHardMainLevel(LevelIndex)
+                ? GetHardLevelClearRate(LevelIndex)
+                : 0;
             Arrows=null;Octa=null;OneLine=null;Links=null;Schulte=null;history.Clear();flying.Clear();blockedFlights.Clear();collidedArrows.Clear();motionPaths.Clear();tray.Colors.Clear();
             projectedArrows.Clear();
             dotGlowEnd.Clear();
@@ -279,7 +308,7 @@ namespace DrawArrow
         }
         void TapArrow(int i)
         {
-            if(paused||won||failed)return;
+            if(paused||won||failed||hardLevelClearRate!=0)return;
             if(i<0||i>=Arrows.Active.Length||!Arrows.Active[i]||blockedFlights.ContainsKey(i))return;
             if (Mode == GameMode.ArrowWorkshop && workshopRotateSelected)
             {
@@ -291,6 +320,11 @@ namespace DrawArrow
             {
                 RecordArrowUndo(i);
                 Arrows.Remove(i);moves++;hint=-1;flying.Add(new FlyingArrow{id=i,elapsed=0});Play("arrow_out_soft",.55f);
+                float now = Time.unscaledTime;
+                arrowCombo = now - lastComboClear <= ArrowComboWindow ? arrowCombo + 1 : 1;
+                lastComboClear = now;
+                if (arrowCombo >= 2)
+                    arrowComboHorizontalOffset = UnityEngine.Random.Range(-.07f, .07f);
                 AdvanceArrowSwitchAfterTap(i);
                 if (TeachingWorkshop && workshopTutorial == WorkshopTutorialStep.ClearArrow && i == WorkshopTutorialArrow)
                     workshopTutorial = WorkshopTutorialStep.Complete;
@@ -309,6 +343,7 @@ namespace DrawArrow
             }
             else
             {
+                arrowCombo = 0;
                 if(!Arrows.Cube)blockedFlights[i]=new BlockedFlight{distance=Arrows.BlockedTravel(i)};
                 hearts--;
                 heartBreakStarted[hearts] = Time.unscaledTime;
@@ -365,6 +400,9 @@ namespace DrawArrow
         {
             victoryPhase = VictoryPhase.Confetti;
             victoryConfettiElapsed = 0;
+            victoryWord = VictoryWords[UnityEngine.Random.Range(0, VictoryWords.Length)];
+            victoryLetters = Array.ConvertAll(victoryWord.Text.ToCharArray(), letter => letter.ToString());
+            victoryLetterWidths = null;
             Play("result_fireworks", .88f);
             Play("result_pass", .95f);
         }
@@ -448,6 +486,7 @@ namespace DrawArrow
             }
             else Arrows.Restore(state.arrow);
             history.Pop();
+            arrowCombo = 0;
             hint=-1;tray.Colors.Clear();tray.Colors.AddRange(state.colors);hearts=state.hearts;moves=state.moves;urgentIndex=state.urgent;countdownDeadline=state.deadline;failed=false;flying.Clear();blockedFlights.Clear();Play("arrow_tap");
             dotGlowEnd.Clear();
             tracedGridDots.Clear();
