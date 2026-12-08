@@ -11,6 +11,9 @@ namespace DrawArrow
         CubeArtRenderer cubeArtwork;
         readonly Dictionary<int,ArrowMotionPath> motionPaths=new Dictionary<int,ArrowMotionPath>();
         readonly List<Vector3> motionPoints=new List<Vector3>();
+        readonly List<(int arrow, Vector2 center, bool key, float unlock, float alpha)> keyLockMarkers =
+            new List<(int, Vector2, bool, float, float)>();
+        bool collectingKeyLockMarkers;
         readonly Dictionary<int, ProjectedArrow> projectedArrows = new Dictionary<int, ProjectedArrow>();
         Vector2 cachedProjectionCenter;
         float cachedProjectionCell;
@@ -110,6 +113,8 @@ namespace DrawArrow
                 DrawClearedArrowDots(r, boardOrigin);
                 if (Arrows.SwitchGates != null) DrawArrowSwitchGates();
                 if (Arrows.Chameleon != null) DrawChameleonGates();
+                keyLockMarkers.Clear();
+                collectingKeyLockMarkers = true;
                 for (int i = 0; i < Arrows.Active.Length; i++)
                 {
                     if (!Arrows.Active[i] || i == PreviewArrow) continue;
@@ -124,11 +129,16 @@ namespace DrawArrow
                     if (reveal > 0)
                         DrawArrowPath(i, colorOverride: Ink.WithAlpha(ArrowColor(i), Mathf.SmoothStep(0, 1, reveal)));
                 }
-                if (victoryPhase != VictoryPhase.Flight)
+                if (CaptureHudHidden || victoryPhase != VictoryPhase.Flight)
                     foreach(var f in flying)DrawArrowPath(f.id,f.elapsed);
                 if(PreviewArrow>=0&&Arrows.Active[PreviewArrow])DrawArrowPath(PreviewArrow);
+                foreach (var burst in iceBreakStarted)
+                    DrawIceBreak(burst.Key, burst.Value);
+                collectingKeyLockMarkers = false;
+                foreach (var marker in keyLockMarkers)
+                    RenderKeyLockMarker(marker.arrow, marker.center, marker.key, marker.unlock, marker.alpha);
             }
-            if(!CanInteract || tutorialBlocksBoard)return;
+            if(!CanInteract || tutorialBlocksBoard || CapturePlaying)return;
             if (Application.isMobilePlatform && Input.touchSupported)
             {
                 if (e.type == EventType.Repaint && boardTouchFrame != Time.frameCount)
@@ -294,7 +304,7 @@ namespace DrawArrow
         {
             if (TeachingZoom) return;
             int arrow = Arrows.Cube ? -1 : PickBoardPressArrow(position);
-            if ((TeachingFirstTap || TeachingArrowSwitch || TeachingWorkshop) && arrow < 0) return;
+            if ((TeachingFirstTap || TeachingArrowSwitch || TeachingWorkshop || TeachingFreeze || TeachingKeyLock) && arrow < 0) return;
             lastPointer = pointerStart = position;
             draggingBoard = true;
             pointerMoved = false;
@@ -303,6 +313,18 @@ namespace DrawArrow
 
         int PickBoardPressArrow(Vector2 position)
         {
+            if (TeachingFreeze)
+            {
+                if (ShowingFreezeIntro || ShowingFreezeCountdown) return -1;
+                int target = FreezeTutorialArrow;
+                return ArrowHitDistance(target, position) < ArrowTapRadius ? target : -1;
+            }
+            if (TeachingKeyLock)
+            {
+                if (ShowingKeyLockIntro || WaitingForTutorialKey) return -1;
+                int target = KeyTutorialArrow;
+                return ArrowHitDistance(target, position) < ArrowTapRadius ? target : -1;
+            }
             if (!TeachingFirstTap && !TeachingArrowSwitch && !TeachingWorkshop)
                 return PickArrow(position);
             int arrow = TeachingFirstTap ? FindHint() : TeachingArrowSwitch ? SwitchTutorialArrow : WorkshopTutorialArrow;
@@ -311,7 +333,7 @@ namespace DrawArrow
 
         void SetBoardZoom(float value)
         {
-            if (TeachingFirstTap || TeachingArrowSwitch || TeachingWorkshop) return;
+            if (TeachingFirstTap || TeachingArrowSwitch || TeachingWorkshop || TeachingFreeze || TeachingKeyLock) return;
             zoom = Mathf.Clamp(value, TeachingZoom ? 1 : .6f, 4);
             if (TeachingZoom && zoom >= 1.05f) zoomTutorialComplete = true;
         }
@@ -537,7 +559,7 @@ namespace DrawArrow
         }
         void DrawHeldArrowRoute(Vector2 boardOrigin)
         {
-            int index=PreviewArrow;if(index<0||!Arrows.Active[index])return;
+            int index=PreviewArrow;if(index<0||!Arrows.Active[index]||Arrows.IceCount(index)>0||Arrows.IsLocked(index))return;
             // Draw after all board/UI groups in physical screen coordinates.
             // Derive direction directly: subtracting two projected positions can
             // leave tiny off-axis components and prematurely truncate the ray.
@@ -568,8 +590,22 @@ namespace DrawArrow
             var corners=new Vector3[8];for(int i=0;i<8;i++)corners[i]=new Vector3((i&1)==0?-.4f:Level.width-.6f,(i&2)==0?-.4f:Level.height-.6f,(i&4)==0?-.4f:Level.depth-.6f);
             for(int i=0;i<8;i++)for(int bit=1;bit<=4;bit*=2){int j=i^bit;if(j>i)Ink.Line(Project(corners[i]),Project(corners[j]),2,Ink.Hex("DCE6D9"));}
         }
+        static readonly Color FrozenArrowColor = Ink.Hex("147CB6");
+        static readonly Color IceHighlight = Ink.Hex("ABEFFF");
+        static readonly Color[] KeyGroupColors =
+        {
+            Ink.Hex("A4650B"), Ink.Hex("69459E"), Ink.Hex("087866"),
+            Ink.Hex("A83C65"), Ink.Hex("355AA8")
+        };
+        Color KeyGroupColor(int arrow) => KeyGroupColors[(Level.arrows[arrow].KeyID - 1) % KeyGroupColors.Length];
+        const float ImmobileShakeDuration = .24f;
+        const float IceBreakDuration = .42f;
+        const float KeyUnlockDuration = .48f;
+
         Color ArrowColor(int i)
         {
+            if (Arrows.IsKeyArrow(i) || Arrows.IsLocked(i)) return KeyGroupColor(i);
+            if (DisplayedIceCount(i) > 0) return FrozenArrowColor;
             if (Arrows.Chameleon != null)
             {
                 var color = ChameleonPalette[Arrows.ChameleonColor(i)];
@@ -584,6 +620,9 @@ namespace DrawArrow
             if(Mode==GameMode.CatEscape||Mode==GameMode.Zoo)return Color.Lerp(Ink.Palette[i%7],Ink.Hex("101D35"),.12f);
             if(Mode==GameMode.Countdown&&i==UrgentArrow())return Ink.Red;
             if(Arrows.Cube)return Ink.Palette[Mathf.Abs(Level.arrows[i].points[0]%6)%7];
+            int rgb = Level.arrows[i].inkRgb;
+            if (Mode == GameMode.Classic && rgb != 0)
+                return new Color32((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb, 255);
             return CircuitStyle.ArrowInk;
         }
         void DrawArrowPath(int i,float flight=-1,bool exitScreen=false,Color? colorOverride=null)
@@ -629,6 +668,7 @@ namespace DrawArrow
             }
             CircuitStyle.ArrowHead(head,dir,arrowSize,width,color);
             DrawArrowMarkers(i, flight, head);
+            DrawKeyLockMarker(i, route, distance, Vector2.zero, flight);
         }
 
         void DrawStaticArrow(int index, ArrowMotionPath route, float width, Color color)
@@ -660,16 +700,141 @@ namespace DrawArrow
                 arrow.Bounds = Rect.MinMaxRect(min.x - padding, min.y - padding, max.x + padding, max.y + padding);
             }
             if (!currentBoard.Overlaps(arrow.Bounds)) return;
+            Vector2 offset = Vector2.zero;
+            if ((Arrows.IceCount(index) > 0 || Arrows.IsLocked(index)) &&
+                immobileShakeStarted.TryGetValue(index, out float started))
+            {
+                float t = Mathf.Clamp01((Time.unscaledTime - started) / ImmobileShakeDuration);
+                offset.x = Mathf.Sin(t * Mathf.PI * 6) * (1 - t) * Mathf.Min(5, ArrowVisualCell * .13f);
+            }
             for (int i = 1; i < arrow.Shaft.Count; i++)
-                Ink.Line(arrow.Shaft[i - 1], arrow.Shaft[i], width, color);
-            CircuitStyle.ArrowHead(arrow.Head, arrow.Direction, arrowSize, width, color);
-            DrawArrowMarkers(index, -1, arrow.Head);
+                Ink.Line(arrow.Shaft[i - 1] + offset, arrow.Shaft[i] + offset, width, color);
+            CircuitStyle.ArrowHead(arrow.Head + offset, arrow.Direction, arrowSize, width, color);
+            DrawArrowMarkers(index, -1, arrow.Head + offset);
+            DrawKeyLockMarker(index, route, 0, offset, -1);
         }
 
         void DrawArrowMarkers(int i, float flight, Vector2 head)
         {
+            int ice = DisplayedIceCount(i);
+            bool showTutorialZero = i == freezeTutorialFrozen && FreezeTutorialPending &&
+                !Arrows.Active[freezeTutorialStarter];
+            if (flight < 0 && (ice > 0 || showTutorialZero)) DrawIceCount(ice, head);
             if(i==hint&&Time.unscaledTime<hintUntil)Ink.Circle(head,boardCell*.34f,Ink.WithAlpha(Ink.Gold,.25f));
             if(Mode==GameMode.Countdown&&i==UrgentArrow()&&flight<0)Ink.TextAt(new Rect(head.x-30,head.y-65,60,44),Mathf.Max(0,countdownDeadline-moves).ToString(),25,Ink.Red,TextAnchor.MiddleCenter,true);
+        }
+
+        void DrawKeyLockMarker(int arrow, ArrowMotionPath route, float travel, Vector2 offset, float flight)
+        {
+            bool key = Arrows.IsKeyArrow(arrow);
+            float unlock = 0;
+            if (!key && !Arrows.IsLocked(arrow))
+            {
+                if (!keyUnlockStarted.TryGetValue(Level.arrows[arrow].KeyID, out float started)) return;
+                unlock = Mathf.Clamp01((Time.unscaledTime - started) / KeyUnlockDuration);
+                if (unlock >= 1) return;
+            }
+            else if (!key && flight >= 0) return;
+
+            var center = Project(route.Sample(route.Length * .5f + travel)) + offset;
+            float alpha = flight < 0 ? 1 : 1 - Mathf.InverseLerp(.82f, 1, flight / FlightDuration(arrow));
+            alpha *= 1 - Mathf.SmoothStep(0, 1, Mathf.InverseLerp(.50f, 1, unlock));
+            if (collectingKeyLockMarkers)
+                keyLockMarkers.Add((arrow, center, key, unlock, alpha));
+            else
+                RenderKeyLockMarker(arrow, center, key, unlock, alpha);
+        }
+
+        void RenderKeyLockMarker(int arrow, Vector2 center, bool key, float unlock, float alpha)
+        {
+            float radius = Mathf.Clamp(ArrowVisualCell * .51f, 30, 44);
+            var tint = Ink.WithAlpha(KeyGroupColor(arrow), alpha);
+            var cutout = Ink.WithAlpha(Color.white, alpha);
+            var badge = new Rect(center.x - radius * .74f, center.y - radius * .66f,
+                radius * 1.48f, radius * 1.43f);
+            Ink.Card(badge, cutout, radius * .23f);
+
+            if (key)
+            {
+                Ink.Circle(center, radius * .54f, tint);
+                var opening = center + new Vector2(.12f, -.13f) * radius;
+                Ink.Line(center + new Vector2(-.39f, .38f) * radius, opening, radius * .17f, cutout);
+                Ink.Circle(opening, radius * .24f, cutout);
+                Ink.Circle(opening, radius * .105f, tint);
+            }
+            else
+            {
+                var archCenter = center - new Vector2(0, radius * .23f);
+                float archRadius = radius * .25f;
+                float stroke = radius * .17f;
+                var left = archCenter + Vector2.left * archRadius;
+                var right = archCenter + Vector2.right * archRadius;
+                var leg = new Vector2(0, radius * .28f);
+                var hinge = left + leg;
+                float swing = Mathf.SmoothStep(0, 1.22f, Mathf.InverseLerp(0, .60f, unlock));
+                float cos = Mathf.Cos(swing), sin = Mathf.Sin(swing);
+                Vector2 Swing(Vector2 point)
+                {
+                    var delta = point - hinge;
+                    return hinge - badge.position +
+                        new Vector2(delta.x * cos + delta.y * sin, -delta.x * sin + delta.y * cos);
+                }
+                GUI.BeginGroup(badge);
+                Ink.Line(Swing(left), Swing(hinge), stroke, tint);
+                Ink.Line(Swing(right), Swing(right + leg), stroke, tint);
+                var previous = Swing(left);
+                for (int step = 1; step <= 8; step++)
+                {
+                    float angle = Mathf.PI * (1f - step / 8f);
+                    var point = Swing(archCenter + new Vector2(Mathf.Cos(angle), -Mathf.Sin(angle)) * archRadius);
+                    Ink.Line(previous, point, stroke, tint);
+                    previous = point;
+                }
+                GUI.EndGroup();
+                Ink.Card(new Rect(center.x - radius * .60f, center.y - radius * .25f,
+                    radius * 1.20f, radius * .88f), tint, radius * .14f);
+                var hole = center + new Vector2(0, radius * .03f);
+                Ink.Circle(hole, radius * .15f, cutout);
+                Ink.Line(hole, hole + new Vector2(0, radius * .24f), radius * .13f, cutout);
+            }
+
+            var number = new Rect(center.x - radius * .65f, center.y + radius * .79f,
+                radius * 1.3f, radius * .56f);
+            Ink.TextAt(number, Level.arrows[arrow].KeyID.ToString(), Mathf.RoundToInt(radius * .62f),
+                tint, TextAnchor.MiddleCenter, true);
+        }
+
+        int DisplayedIceCount(int arrow) => arrow == freezeTutorialFrozen && ShowingFreezeCountdown
+            ? 1 : Arrows.IceCount(arrow);
+
+        float IceBadgeRadius => Mathf.Clamp(ArrowVisualCell * .32f, 12, 25);
+
+        void DrawIceCount(int count, Vector2 head)
+        {
+            float radius = IceBadgeRadius;
+            Ink.Circle(head, radius + 2, IceHighlight);
+            Ink.Circle(head, radius, FrozenArrowColor);
+            Ink.TextAt(new Rect(head.x - radius, head.y - radius, radius * 2, radius * 2),
+                count.ToString(), Mathf.RoundToInt(radius * 1.5f), Color.white, TextAnchor.MiddleCenter, true);
+        }
+
+        void DrawIceBreak(int arrow, float started)
+        {
+            if (Time.unscaledTime < started) return;
+            float t = Mathf.Clamp01((Time.unscaledTime - started) / IceBreakDuration);
+            if (t >= 1) return;
+            float radius = IceBadgeRadius;
+            var head = Project(Arrows.Head(arrow));
+            var color = Ink.WithAlpha(IceHighlight, 1 - t);
+            for (int shard = 0; shard < 7; shard++)
+            {
+                float angle = shard * (Mathf.PI * 2 / 7) + t * .55f;
+                var direction = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle));
+                var center = head + direction * radius * (.55f + 1.9f * t) + Vector2.down * radius * t * t;
+                var side = new Vector2(-direction.y, direction.x);
+                Ink.Line(center - side * radius * .18f, center + direction * radius * .32f,
+                    Mathf.Max(2, radius * .21f * (1 - t)), color);
+            }
         }
         int PickArrow(Vector2 p)
         {

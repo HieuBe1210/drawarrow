@@ -8,7 +8,7 @@ namespace DrawArrow
         {
             get
             {
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || DEVELOPMENT_BUILD || ARROW_VIDEO_BUILD
                 return page == Page.Home && LevelTestToolsSettings.Enabled && levelToolsOpen;
 #else
                 return false;
@@ -17,13 +17,13 @@ namespace DrawArrow
         }
         void CloseLevelTestTools()
         {
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || DEVELOPMENT_BUILD || ARROW_VIDEO_BUILD
             levelToolsOpen=false;
 #endif
         }
         void DrawLevelTestTools()
         {
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || DEVELOPMENT_BUILD || ARROW_VIDEO_BUILD
             if(!LevelTestToolsSettings.Enabled){levelToolsOpen=false;return;}
             if(!levelToolsOpen)
             {
@@ -51,7 +51,7 @@ namespace DrawArrow
 
         void DrawAutoWinButton(Rect rect)
         {
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || DEVELOPMENT_BUILD || ARROW_VIDEO_BUILD
             if (!LevelTestToolsSettings.Enabled || !CanInteract ||
                 !Ink.Button(rect, "Auto Win", CircuitStyle.SoftControl, CircuitStyle.ControlInk, 27))
                 return;
@@ -60,7 +60,7 @@ namespace DrawArrow
             CompleteWin(isTestWin: true);
 #endif
         }
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || DEVELOPMENT_BUILD || ARROW_VIDEO_BUILD
         bool levelToolsOpen;
         string levelTestInput="1",levelTestError="";
         string testNotificationStatus = "";
@@ -68,7 +68,7 @@ namespace DrawArrow
 
         void TestNotification()
         {
-#if !UNITY_EDITOR && (UNITY_ANDROID || UNITY_IOS)
+#if !ARROW_VIDEO_BUILD && !UNITY_EDITOR && (UNITY_ANDROID || UNITY_IOS)
             var reminders = FindFirstObjectByType<ReminderNotifications>();
             testNotificationStatus = reminders == null ? "Thông báo chưa sẵn sàng." : reminders.ScheduleTest();
 #else

@@ -7,6 +7,8 @@ namespace DrawArrow
     public static class CircuitLevels
     {
         public const int MainSetCount = 6540;
+        public const int FirstFreezeLevel = 7;
+        public const int FirstKeyLockLevel = 11;
         public const int ArrowSwitchLevelCount = 1000;
         public const int ArrowWorkshopLevelCount = 1000;
         const int SetZeroShardSize = 200;

@@ -43,6 +43,29 @@ namespace DrawArrow
         sealed class FlyingArrow{public int id;public float elapsed;}
         readonly HashSet<int> collidedArrows=new HashSet<int>();
         readonly Dictionary<int,BlockedFlight> blockedFlights=new Dictionary<int,BlockedFlight>();
+        readonly Dictionary<int, float> immobileShakeStarted = new Dictionary<int, float>();
+        readonly Dictionary<int, float> iceBreakStarted = new Dictionary<int, float>();
+        readonly Dictionary<int, float> keyUnlockStarted = new Dictionary<int, float>();
+        int freezeTutorialStarter = -1, freezeTutorialFrozen = -1;
+        const float MechanicTutorialFocusDuration = 1.5f;
+        float freezeIntroUntil, freezeCountRevealAt;
+        bool FreezeTutorialPending => freezeTutorialStarter >= 0 && Arrows != null &&
+            Arrows.Active[freezeTutorialFrozen] && !CaptureHudHidden;
+        bool TeachingFreeze => FreezeTutorialPending && CanInteract;
+        bool ShowingFreezeIntro => FreezeTutorialPending && Arrows.Active[freezeTutorialStarter] &&
+            Time.unscaledTime < freezeIntroUntil;
+        bool ShowingFreezeCountdown => FreezeTutorialPending && !Arrows.Active[freezeTutorialStarter] &&
+            Time.unscaledTime < freezeCountRevealAt;
+        int FreezeTutorialArrow => !ShowingFreezeIntro && Arrows.Active[freezeTutorialStarter]
+            ? freezeTutorialStarter : freezeTutorialFrozen;
+        int keyTutorialKey = -1, keyTutorialLock = -1;
+        float keyTutorialIntroUntil;
+        bool KeyTutorialPending => keyTutorialKey >= 0 && Arrows != null &&
+            Arrows.Active[keyTutorialLock] && !CaptureHudHidden;
+        bool TeachingKeyLock => KeyTutorialPending && CanInteract;
+        bool ShowingKeyLockIntro => KeyTutorialPending && Time.unscaledTime < keyTutorialIntroUntil;
+        bool WaitingForTutorialKey => KeyTutorialPending && !Arrows.Active[keyTutorialKey] && Arrows.IsLocked(keyTutorialLock);
+        int KeyTutorialArrow => !ShowingKeyLockIntro && Arrows.Active[keyTutorialKey] ? keyTutorialKey : keyTutorialLock;
         sealed class BlockedFlight
         {
             public float elapsed,distance;
@@ -131,7 +154,7 @@ namespace DrawArrow
             SampleGameplayFps();
 #endif
             bool playing = page == Page.Game && CanInteract;
-            ads.Tick(AdsLevel, playing, paused || failed || WinPopupVisible || modalHelp || profileOpen);
+            ads.Tick(AdsLevel, playing && !CaptureHudHidden, paused || failed || WinPopupVisible || modalHelp || profileOpen || CaptureHudHidden);
             if (ads.Blocking) return;
             LaunchPendingMoreGame();
             if(resultTransition.Take(out var nextMode,out int nextIndex))
@@ -140,18 +163,27 @@ namespace DrawArrow
                 {
                     if(nextMode!=GameMode.Daily&&nextIndex>=CircuitLevels.LevelCount(nextMode))
                         ReturnHome();
-                    else StartGame(nextMode,nextIndex);
+                    else StartGame(nextMode,nextIndex,restart: failed);
                 }
                 if (!won || !ads.TryLevelEnd(AdsLevel, Advance)) Advance();
                 return;
             }
             if(page==Page.Game&&CanInteract)arrowPress.Tick(Time.unscaledTime);
+            if (page == Page.Game && TeachingFreeze && float.IsPositiveInfinity(freezeIntroUntil))
+                freezeIntroUntil = Time.unscaledTime + MechanicTutorialFocusDuration;
+            if (page == Page.Game && TeachingKeyLock && float.IsPositiveInfinity(keyTutorialIntroUntil))
+                keyTutorialIntroUntil = Time.unscaledTime + MechanicTutorialFocusDuration;
+#if UNITY_EDITOR || DEVELOPMENT_BUILD || ARROW_VIDEO_BUILD
+            UpdateCapturePlayback();
+#endif
             if(page==Page.Game&&!paused&&!modalHelp&&!LevelToolsOpen)
                 foreach(var arrow in flying)arrow.elapsed+=Time.unscaledDeltaTime;
             for (int i = flying.Count - 1; i >= 0; i--)
             {
                 var arrow = flying[i];
                 if (arrow.elapsed < FlightDuration(arrow.id)) continue;
+                if (Arrows.CollectExitedKey(arrow.id))
+                    keyUnlockStarted[Level.arrows[arrow.id].KeyID] = Time.unscaledTime;
                 CompleteArrowGridTrace(arrow.id);
                 flying.RemoveAt(i);
             }
@@ -194,6 +226,9 @@ namespace DrawArrow
         }
         void ReturnHome()
         {
+#if UNITY_EDITOR || DEVELOPMENT_BUILD || ARROW_VIDEO_BUILD
+            ResetCaptureTools();
+#endif
             newlyUnlockedFeatureLevel = 0;
             hardLevelClearRate = 0;
             resultTransition.Clear();
@@ -249,13 +284,18 @@ namespace DrawArrow
             }
         }
 
-        public void StartGame(GameMode mode,int index=-1)
+        public void StartGame(GameMode mode,int index=-1) => StartGame(mode,index,restart: false);
+
+        void StartGame(GameMode mode,int index,bool restart)
         {
             if (!CircuitLevels.SupportsMode(mode)) { Notify("Coming soon"); return; }
             if(mode==GameMode.Daily&&!FeatureUnlocks.DailyUnlocked(Progress))
             {Notify("Unlock at level "+FeatureUnlocks.DailyLevel);return;}
             if(mode!=GameMode.Classic&&mode!=GameMode.Daily&&!FeatureUnlocks.MoreGamesUnlocked(Progress))
             {Notify("Unlock at level "+FeatureUnlocks.MoreGamesLevel);return;}
+#if UNITY_EDITOR || DEVELOPMENT_BUILD || ARROW_VIDEO_BUILD
+            ResetCaptureTools();
+#endif
             zoomTutorialComplete = false;
             newlyUnlockedFeatureLevel = 0;
             rateUsPending = false;
@@ -265,6 +305,7 @@ namespace DrawArrow
             CancelArrowPress();
             arrowCombo = 0;
             arrowAppearanceStart = float.PositiveInfinity;
+            var previousBoard = restart && mode == Mode && index == LevelIndex ? Arrows : null;
             Mode=mode;LevelIndex=index<0?(mode==GameMode.Classic?ActiveMainLevel:Progress.levels[(int)mode]):index;
             if(mode!=GameMode.Daily)LevelIndex=Mathf.Clamp(LevelIndex,0,CircuitLevels.LevelCount(mode)-1);
             if (mode == GameMode.Daily)
@@ -279,6 +320,14 @@ namespace DrawArrow
             projectedArrows.Clear();
             dotGlowEnd.Clear();
             tracedGridDots.Clear();
+            immobileShakeStarted.Clear();
+            iceBreakStarted.Clear();
+            keyUnlockStarted.Clear();
+            freezeTutorialStarter = freezeTutorialFrozen = -1;
+            keyTutorialKey = keyTutorialLock = -1;
+            freezeIntroUntil = float.PositiveInfinity;
+            keyTutorialIntroUntil = float.PositiveInfinity;
+            freezeCountRevealAt = 0;
             won=failed=paused=false;hearts=mode==GameMode.OneLife?1:3;moves=0;elapsed=0;timeLeft=mode==GameMode.SharkRush?22:mode==GameMode.Battle?150:90;botProgress=0;hint=-1;zoom=1;pan=Vector2.zero;
             for (int i = 0; i < heartBreakStarted.Length; i++)
                 heartBreakStarted[i] = float.NegativeInfinity;
@@ -294,6 +343,14 @@ namespace DrawArrow
                 else
                 {
                     Arrows=new ArrowBoard(Level,mode==GameMode.Arrows3D,fitInitialGaps:true);
+                    bool teachFreeze = Arrows.HasIce && mode == GameMode.Classic &&
+                        LevelIndex + 1 == CircuitLevels.FirstFreezeLevel;
+                    if (previousBoard != null && previousBoard.Level.id == Level.id)
+                        Arrows.RelocateIceForRestart(previousBoard, teachFreeze);
+                    if (teachFreeze)
+                        Arrows.FindFirstThaw(out freezeTutorialStarter, out freezeTutorialFrozen);
+                    if (Arrows.HasKeyLocks && mode == GameMode.Classic && LevelIndex + 1 == CircuitLevels.FirstKeyLockLevel)
+                        Arrows.FindFirstKeyUnlock(out keyTutorialKey, out keyTutorialLock);
                 }
                 if(mode==GameMode.Arrows3D){var view=Level.initialView;yaw=view!=null&&view.Length>=3?view[1]:-45;pitch=view!=null&&view.Length>=3?-view[0]:18;roll=view!=null&&view.Length>=3?view[2]:18;}
             }
@@ -310,6 +367,16 @@ namespace DrawArrow
         {
             if(paused||won||failed||hardLevelClearRate!=0)return;
             if(i<0||i>=Arrows.Active.Length||!Arrows.Active[i]||blockedFlights.ContainsKey(i))return;
+            if (FreezeTutorialPending && !CapturePlaying &&
+                (ShowingFreezeIntro || ShowingFreezeCountdown || i != FreezeTutorialArrow)) return;
+            if (KeyTutorialPending && !CapturePlaying &&
+                (ShowingKeyLockIntro || WaitingForTutorialKey || i != KeyTutorialArrow)) return;
+            if (Arrows.IceCount(i) > 0 || Arrows.IsLocked(i))
+            {
+                immobileShakeStarted[i] = Time.unscaledTime;
+                Play("arrow_click", .48f);
+                return;
+            }
             if (Mode == GameMode.ArrowWorkshop && workshopRotateSelected)
             {
                 TurnWorkshopArrow(i);
@@ -319,8 +386,14 @@ namespace DrawArrow
             if(Arrows.CanExit(i))
             {
                 RecordArrowUndo(i);
-                Arrows.Remove(i);moves++;hint=-1;flying.Add(new FlyingArrow{id=i,elapsed=0});Play("arrow_out_soft",.55f);
+                Arrows.Remove(i, deferKey: true);moves++;hint=-1;flying.Add(new FlyingArrow{id=i,elapsed=0});Play("arrow_out_soft",.55f);
                 float now = Time.unscaledTime;
+                if (i == freezeTutorialStarter && FreezeTutorialPending && !CapturePlaying)
+                    freezeCountRevealAt = now + MechanicTutorialFocusDuration;
+                if (Arrows.HasIce)
+                    for (int arrow = 0; arrow < Arrows.Active.Length; arrow++)
+                        if (Arrows.IceJustBroke(arrow))
+                            iceBreakStarted[arrow] = arrow == freezeTutorialFrozen ? Mathf.Max(now, freezeCountRevealAt) : now;
                 arrowCombo = now - lastComboClear <= ArrowComboWindow ? arrowCombo + 1 : 1;
                 lastComboClear = now;
                 if (arrowCombo >= 2)
@@ -353,7 +426,7 @@ namespace DrawArrow
             }
         }
         int UrgentArrow()=>urgentIndex;
-        void Win() => CompleteWin(isTestWin: false);
+        void Win() => CompleteWin(isTestWin: CapturePlaying);
 
         void CompleteWin(bool isTestWin)
         {
@@ -486,6 +559,10 @@ namespace DrawArrow
             }
             else Arrows.Restore(state.arrow);
             history.Pop();
+            immobileShakeStarted.Clear();
+            iceBreakStarted.Clear();
+            keyUnlockStarted.Clear();
+            foreach (var arrow in flying) Arrows.CollectExitedKey(arrow.id);
             arrowCombo = 0;
             hint=-1;tray.Colors.Clear();tray.Colors.AddRange(state.colors);hearts=state.hearts;moves=state.moves;urgentIndex=state.urgent;countdownDeadline=state.deadline;failed=false;flying.Clear();blockedFlights.Clear();Play("arrow_tap");
             dotGlowEnd.Clear();

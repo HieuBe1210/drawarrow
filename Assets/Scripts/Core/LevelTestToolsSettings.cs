@@ -12,7 +12,9 @@ namespace DrawArrow
         {
             get
             {
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if ARROW_VIDEO_BUILD
+                return true;
+#elif UNITY_EDITOR || DEVELOPMENT_BUILD
                 if(!settings)settings=Resources.Load<LevelTestToolsSettings>("LevelTestToolsSettings");
                 return settings&&settings.enableLevelTools;
 #else

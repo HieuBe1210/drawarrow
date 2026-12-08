@@ -42,8 +42,24 @@ namespace DrawArrow.Editor
             {
                 var level = CircuitLevels.Load(GameMode.Classic, index);
                 var board = new ArrowBoard(level, fitInitialGaps: true);
+                if (board.HasIce && index + 1 == CircuitLevels.FirstFreezeLevel && !board.FindFirstThaw(out _, out _))
+                    throw new Exception("Freeze tutorial needs a 1-layer arrow that can exit after one clear: " + level.id);
+                if (board.HasKeyLocks && index + 1 == CircuitLevels.FirstKeyLockLevel && !board.FindFirstKeyUnlock(out _, out _))
+                    throw new Exception("Key tutorial needs a key and a matching lock that can exit in sequence: " + level.id);
                 if (board.Solve().Length != board.TargetCount)
                     throw new Exception("Unsolvable campaign board: " + level.id);
+                if (board.HasIce)
+                {
+                    if (level.solution == null || level.solution.Length != board.TargetCount)
+                        throw new Exception("Frozen campaign board requires a complete original solution: " + level.id);
+                    for (int step = 0; step < level.solution.Length; step++)
+                    {
+                        int arrow = level.solution[step];
+                        // Remove checks that the original route is clear and that step previous exits thawed this arrow.
+                        if (!board.Remove(arrow))
+                            throw new Exception($"Frozen campaign board {level.id} blocks its original solution at move {step + 1}, arrow {arrow}.");
+                    }
+                }
             }
             foreach (GameMode mode in Enum.GetValues(typeof(GameMode)))
                 if (CircuitLevels.SupportsMode(mode) && CircuitLevels.Load(mode, 0) == null)
@@ -68,6 +84,37 @@ namespace DrawArrow.Editor
             PlayerSettings.Android.targetArchitectures=AndroidArchitecture.ARM64;
             EditorUserBuildSettings.buildAppBundle=false;
             Build(new BuildPlayerOptions{scenes=new[]{ScenePath},locationPathName="Builds/Android/ArrowCircuit.apk",target=BuildTarget.Android,options=BuildOptions.None});
+        }
+
+        [MenuItem("Draw Arrow/Build Android Video APK")]
+        public static void BuildAndroidVideo()
+        {
+            var target = NamedBuildTarget.Android;
+            string appId = PlayerSettings.GetApplicationIdentifier(target);
+            bool customKeystore = PlayerSettings.Android.useCustomKeystore;
+            bool appBundle = EditorUserBuildSettings.buildAppBundle;
+            try
+            {
+                Directory.CreateDirectory("Builds/Android");
+                PlayerSettings.SetApplicationIdentifier(target, "com.vik.arrow.video");
+                PlayerSettings.Android.useCustomKeystore = false;
+                EditorUserBuildSettings.buildAppBundle = false;
+                Build(new BuildPlayerOptions
+                {
+                    scenes = new[] { ScenePath },
+                    locationPathName = "Builds/Android/ArrowTidy-Video.apk",
+                    target = BuildTarget.Android,
+                    options = BuildOptions.None,
+                    extraScriptingDefines = new[] { "ARROW_VIDEO_BUILD" }
+                });
+            }
+            finally
+            {
+                PlayerSettings.SetApplicationIdentifier(target, appId);
+                PlayerSettings.Android.useCustomKeystore = customKeystore;
+                EditorUserBuildSettings.buildAppBundle = appBundle;
+                AssetDatabase.SaveAssets();
+            }
         }
         static void Build(BuildPlayerOptions options)
         {

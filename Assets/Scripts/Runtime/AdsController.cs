@@ -43,7 +43,11 @@ namespace DrawArrow
 #endif
         bool Online => Application.internetReachability != NetworkReachability.NotReachable;
         bool Automatic => Online && !NoAds && !StoreOpen;
+#if ARROW_VIDEO_BUILD
+        static bool AdsRuntime => false;
+#else
         static bool AdsRuntime => Application.isEditor || Application.isMobilePlatform;
+#endif
         static float Now => Time.realtimeSinceStartup;
         public bool NoAds { get; private set; }
         public bool StoreOpen { get; set; }
@@ -94,7 +98,9 @@ namespace DrawArrow
 
         public void Begin(int currentLevel, bool alreadyPlaying)
         {
-#if UNITY_EDITOR || UNITY_ANDROID || UNITY_IOS
+#if ARROW_VIDEO_BUILD
+            NoAds = true;
+#elif UNITY_EDITOR || UNITY_ANDROID || UNITY_IOS
             sessionStart = lastCollapse = Now;
             level = currentLevel;
             NoAds = PlayerPrefs.GetInt("ads_no_ads_owned") == 1;

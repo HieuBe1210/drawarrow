@@ -48,6 +48,7 @@ namespace DrawArrow
         bool ready;
         bool paused;
 
+#if !ARROW_VIDEO_BUILD
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Bootstrap()
         {
@@ -55,6 +56,7 @@ namespace DrawArrow
             DontDestroyOnLoad(host);
             host.AddComponent<ReminderNotifications>();
         }
+#endif
 
         IEnumerator Start()
         {

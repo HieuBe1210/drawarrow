@@ -19,6 +19,10 @@ namespace DrawArrow
     {
         public int[] points;
         public int color, special;
+        public int inkRgb;
+        public int IceCount;
+        public int KeyID;
+        public bool CarriesKey;
         public string param, kind;
         public int dx, dy, dx2, dy2;
         public bool open;

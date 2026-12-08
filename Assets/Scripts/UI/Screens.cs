@@ -43,9 +43,9 @@ namespace DrawArrow
         static readonly GameMode[] MoreGameModes = Array.FindAll((GameMode[])Enum.GetValues(typeof(GameMode)),
             mode => mode != GameMode.Classic && mode != GameMode.Daily && CircuitLevels.SupportsMode(mode));
         bool zoomTutorialComplete;
-        bool TeachingFirstTap => CanInteract && Mode == GameMode.Classic && LevelIndex == 0 &&
+        bool TeachingFirstTap => !CaptureHudHidden && CanInteract && Mode == GameMode.Classic && LevelIndex == 0 &&
             moves == 0 && Arrows != null && !Arrows.Cube;
-        bool TeachingZoom => CanInteract && Mode == GameMode.Classic && LevelIndex == 4 &&
+        bool TeachingZoom => !CaptureHudHidden && CanInteract && Mode == GameMode.Classic && LevelIndex == 4 &&
             Arrows != null && !Arrows.Cube && !zoomTutorialComplete;
         enum SwitchTutorialStep { OpenGate, LockedGate, PurpleSwitch, ClearRoute, TapSwitch, WatchSwitch, Swapped, Complete }
         SwitchTutorialStep switchTutorial = SwitchTutorialStep.Complete;
@@ -79,7 +79,7 @@ namespace DrawArrow
             float transition = GetScreenTransitionProgress();
             if (GetActiveOverlay() == Overlay.None) displayedOverlay = Overlay.None;
             GUI.matrix=Matrix4x4.identity;Ink.Rect(new Rect(0,0,Screen.width,Screen.height),CircuitStyle.Background);
-            if (ads) ads.DrawNativeFrame();
+            if (ads && !CaptureHudHidden) ads.DrawNativeFrame();
             var mainCamera=Camera.main;if(mainCamera)mainCamera.backgroundColor=CircuitStyle.Background;
             if(ads && ads.Blocking)
             {
@@ -106,9 +106,15 @@ namespace DrawArrow
             if(page==Page.Game)DrawGame();else if(page==Page.Home)DrawHome();else
             if(page==Page.Settings)DrawSettings();
 #if DEVELOPMENT_BUILD
-            if (page == Page.Game && Event.current.type == EventType.Repaint)
+            if (page == Page.Game && !CaptureHudHidden && Event.current.type == EventType.Repaint)
                 DrawGameplayFps();
 #endif
+            if (CaptureHudHidden)
+            {
+                GUI.enabled = true;
+                GUI.matrix = Matrix4x4.identity;
+                return;
+            }
             if (Time.unscaledTime < toastUntil && !failed && !won)
             {
                 float toastY = page == Page.Home ? (Height - 130) * .5f : 1520;
@@ -971,6 +977,13 @@ namespace DrawArrow
         }
         void DrawGame()
         {
+#if UNITY_EDITOR || DEVELOPMENT_BUILD || ARROW_VIDEO_BUILD
+            if (CaptureHudHidden)
+            {
+                DrawCaptureBoard();
+                return;
+            }
+#endif
             if(WinPopupVisible){DrawModal();return;}
             bool showHardLevelPopup = hardLevelClearRate != 0;
             const float rightButtonEdge = 1034;
@@ -983,11 +996,16 @@ namespace DrawArrow
             bool chameleonMode = Mode == GameMode.ArrowChameleon;
             bool moreGame = switchMode || workshopMode || chameleonMode;
             bool showClassicGuidance = Mode == GameMode.Classic && levelNumber >= 1 && levelNumber <= 5;
-            bool showInstructions = moreGame || showClassicGuidance;
+            bool showFreezeTutorial = FreezeTutorialPending && !CapturePlaying;
+            bool showKeyTutorial = KeyTutorialPending && !CapturePlaying;
+            bool showMechanicTutorial = showFreezeTutorial || showKeyTutorial;
+            bool showKeyLockGuide = Arrows != null && Arrows.HasKeyLocks && Mode == GameMode.Classic &&
+                levelNumber == CircuitLevels.FirstKeyLockLevel;
+            bool showInstructions = moreGame || showClassicGuidance || showKeyLockGuide;
             bool showZoomControls = showClassicGuidance && Arrows != null;
             bool showModeStatus = Modes.IsTimed(Mode) || Schulte != null || Octa != null;
             GUI.BeginGroup(new Rect(0,gameViewport.yMin,Width,340));
-            GUI.enabled = GUI.enabled && !showHardLevelPopup && !TeachingFirstTap && !TeachingZoom && !TeachingArrowSwitch && !TeachingWorkshop &&
+            GUI.enabled = GUI.enabled && !showHardLevelPopup && !TeachingFirstTap && !TeachingZoom && !TeachingArrowSwitch && !TeachingWorkshop && !showMechanicTutorial &&
                 !won && !RewardAdPending && !(failed && HeartBreakProgress(0) < 1);
             if(CircuitStyle.IconButton(new Rect(48,GameHeaderButtonTop,GameHeaderButtonSize,GameHeaderButtonSize),"CommonIconBack"))
             {ReturnHome();GUI.EndGroup();return;}
@@ -1008,7 +1026,10 @@ namespace DrawArrow
             GUI.enabled = GUI.enabled && CanInteract;
             DrawHintButton(mainHintRect);
             GUI.enabled = true;
-            if (!showHardLevelPopup) DrawAutoWinButton(new Rect(48, 160, 228, 74));
+            if (!showHardLevelPopup && !showMechanicTutorial) DrawAutoWinButton(new Rect(48, 160, 228, 74));
+#if UNITY_EDITOR || DEVELOPMENT_BUILD || ARROW_VIDEO_BUILD
+            if (!showHardLevelPopup) DrawCaptureButtons();
+#endif
             if(showModeStatus)Ink.TextAt(new Rect(160,249,760,70),Modes.IsTimed(Mode)?Mathf.CeilToInt(timeLeft)+"s":Schulte!=null?"Find "+Schulte.Next:Octa.MovesLeft+" moves",39,FG,TextAnchor.MiddleCenter,true);
             GUI.EndGroup();
             // Keep the board and its controls above the banner reserve, even before an ad loads.
@@ -1034,6 +1055,9 @@ namespace DrawArrow
                 return;
             }
             DrawArrowCombo(boardRect);
+#if UNITY_EDITOR || DEVELOPMENT_BUILD || ARROW_VIDEO_BUILD
+            DrawCaptureHand(boardRect.position);
+#endif
             bool teachFirstTap = TeachingFirstTap;
             bool teachZoom = TeachingZoom;
             var instructionRect = new Rect(78, instructionTop, 924, instructionHeight);
@@ -1065,6 +1089,17 @@ namespace DrawArrow
             }
             else if (chameleonMode)
                 DrawChameleonTutorial(boardRect, instructionRect);
+            else if (showFreezeTutorial)
+            {
+                if (TeachingFreeze) DrawFreezeTutorial(boardRect);
+            }
+            else if (showKeyTutorial)
+            {
+                if (TeachingKeyLock) DrawKeyLockTutorial(boardRect);
+            }
+            else if (showKeyLockGuide)
+                Ink.TextAt(instructionRect, "Send a key out to open every lock with the same number.",
+                    28, FG, TextAnchor.MiddleCenter, true);
             else if (showInstructions && !teachFirstTap)
             {
                 string instruction = teachZoom
@@ -1075,14 +1110,95 @@ namespace DrawArrow
             GUI.enabled=CanInteract;
             if (showZoomControls) DrawBoardZoomControls(zoomPlus, teachZoom, teachFirstTap);
             GUI.enabled=true;
-            if(CanInteract&&Arrows!=null&&!Arrows.Cube)DrawHeldArrowRoute(boardRect.position);
-            if (teachFirstTap) DrawFirstTapTutorial(boardRect, instructionRect);
-            else if (teachZoom) DrawZoomTutorial(boardRect, instructionRect, zoomPlus);
+            if(CanInteract&&Arrows!=null&&!Arrows.Cube&&!showMechanicTutorial)DrawHeldArrowRoute(boardRect.position);
+            if (teachFirstTap && !CapturePlaying) DrawFirstTapTutorial(boardRect, instructionRect);
+            else if (teachZoom && !CapturePlaying) DrawZoomTutorial(boardRect, instructionRect, zoomPlus);
             else if (TeachingArrowSwitch) DrawArrowSwitchTutorial(boardRect, instructionRect);
             else if (TeachingWorkshop) DrawWorkshopTutorial(boardRect, instructionRect);
             if(RewardAdPending)Ink.TextAt(new Rect(180,gameViewport.center.y-45,720,90),"Loading ad…",38,FG,TextAnchor.MiddleCenter,true);
             bool lastHeartBreaking = failed && HeartBreakProgress(0) < 1;
             if(!RewardAdPending&&!lastHeartBreaking&&(paused||won||failed))DrawModal();
+        }
+
+        void DrawFreezeTutorial(Rect board)
+        {
+            int arrow = FreezeTutorialArrow;
+            string prompt = ShowingFreezeIntro ? "This frozen arrow has 1 layer of ice."
+                : ShowingFreezeCountdown ? "The escape melts the last layer."
+                : arrow == freezeTutorialFrozen ? "1 → 0. Tap the thawed arrow."
+                : "Tap the highlighted arrow to melt the ice.";
+            DrawMechanicSpotlight(board, arrow, !ShowingFreezeIntro && !ShowingFreezeCountdown,
+                "Frozen Arrow", IceHighlight,
+                "Each escape lowers the count by 1. At 0, you can tap the arrow.", prompt);
+        }
+
+        void DrawKeyLockTutorial(Rect board)
+        {
+            int arrow = KeyTutorialArrow;
+            bool intro = ShowingKeyLockIntro;
+            bool waiting = WaitingForTutorialKey;
+            string prompt = intro ? "This arrow needs a matching key."
+                : waiting ? "Wait for the key to leave the board."
+                : arrow == keyTutorialKey ? "Tap the key arrow to send it out."
+                : "Unlocked! Tap this arrow to clear it.";
+            DrawMechanicSpotlight(board, arrow, !intro && !waiting, "Key & Lock", Ink.Hex("FFE18A"),
+                "A key opens every lock with the same number after it escapes.", prompt, keyLock: true);
+        }
+
+        void DrawMechanicSpotlight(Rect board, int arrow, bool showHand, string title, Color accent,
+            string rule, string prompt, bool keyLock = false)
+        {
+            if (Event.current.type != EventType.Repaint) return;
+            Vector2 head = Project(Arrows.Head(arrow)) + board.position;
+            var min = head;
+            var max = head;
+            foreach (var point in Arrows.Paths[arrow])
+            {
+                var position = Project(point) + board.position;
+                min = Vector2.Min(min, position);
+                max = Vector2.Max(max, position);
+            }
+            float padding = keyLock ? 58 : 24;
+            var focus = Rect.MinMaxRect(min.x - padding, min.y - padding, max.x + padding, max.y + padding);
+            if (keyLock)
+            {
+                focus.xMin = Mathf.Max(focus.xMin, gameViewport.xMin + 2);
+                focus.yMin = Mathf.Max(focus.yMin, gameViewport.yMin + 2);
+                focus.xMax = Mathf.Min(focus.xMax, gameViewport.xMax - 2);
+                focus.yMax = Mathf.Min(focus.yMax, gameViewport.yMax - 2);
+            }
+            var shade = new Color(.06f, .05f, .10f, .78f);
+            float y = gameViewport.yMin;
+            DrawTutorialShadeRow(focus, shade, ref y);
+            Ink.Rect(Rect.MinMaxRect(gameViewport.xMin, y, gameViewport.xMax, gameViewport.yMax), shade);
+            var topLeft = new Vector2(focus.xMin, focus.yMin);
+            var topRight = new Vector2(focus.xMax, focus.yMin);
+            var bottomLeft = new Vector2(focus.xMin, focus.yMax);
+            var bottomRight = new Vector2(focus.xMax, focus.yMax);
+            Ink.Line(topLeft, topRight, 3, accent);
+            Ink.Line(topRight, bottomRight, 3, accent);
+            Ink.Line(bottomRight, bottomLeft, 3, accent);
+            Ink.Line(bottomLeft, topLeft, 3, accent);
+            if (showHand)
+                DrawTutorialHand(head + new Vector2(8, 12));
+            const float textHeight = 150;
+            float textWidth = Mathf.Min(924, gameViewport.width - 48);
+            var center = gameViewport.center;
+            var area = new Rect(center.x - textWidth * .5f, center.y - textHeight * .5f, textWidth, textHeight);
+            if (keyLock)
+            {
+                var route = MotionPath(arrow);
+                var marker = Project(route.Sample(route.Length * .5f)) + board.position;
+                var markerArea = new Rect(marker.x - 42, marker.y - 36, 84, 100);
+                if (area.Overlaps(markerArea))
+                    area.y = marker.y < center.y ? markerArea.yMax + 14 : markerArea.yMin - textHeight - 14;
+            }
+            Ink.TextAt(new Rect(area.x, area.y, area.width, 48),
+                title, 38, accent, TextAnchor.MiddleCenter, true);
+            Ink.TextAt(new Rect(area.x, area.y + 51, area.width, 48),
+                rule, 26, Color.white, TextAnchor.MiddleCenter);
+            Ink.TextAt(new Rect(area.x, area.y + 102, area.width, 48), prompt,
+                30, Color.white, TextAnchor.MiddleCenter, true);
         }
 
         static readonly (string Text, Color Color)[] ArrowComboTiers =
@@ -1793,7 +1909,7 @@ namespace DrawArrow
             if (CircuitStyle.Button(new Rect(120, panel.y + 485, 840, 102), "Continue", CircuitStyle.Accent, 40))
                 paused = false;
             if (CircuitStyle.Button(new Rect(120, panel.y + 614, 400, 102), "Restart", CircuitStyle.Accent, 34))
-                StartGame(Mode, LevelIndex);
+                StartGame(Mode, LevelIndex, restart: true);
             if (CircuitStyle.Button(new Rect(560, panel.y + 614, 400, 102), "Home", CircuitStyle.Accent, 34))
                 ReturnHome();
             if (SupportsPurchaseRestore) DrawRestorePurchases(new Rect(120, panel.y + 744, 840, 88));

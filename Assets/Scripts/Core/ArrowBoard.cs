@@ -32,10 +32,18 @@ namespace DrawArrow
         readonly bool compactLayout;
         readonly bool preserveSourceLengths;
         readonly bool searchHoles;
+        readonly int[] initialIce;
+        readonly Dictionary<int, int> collectedKeys = new Dictionary<int, int>();
+        readonly HashSet<int> collectedKeyArrows = new HashSet<int>();
+        public bool HasIce { get; }
+        public bool HasKeyLocks { get; }
         public ArrowBoard(LevelData level, bool cube = false, bool fitInitialGaps = false,
             bool compactLayout = false, bool preserveSourceLengths = false, bool searchHoles = false)
         {
             Level=level; Cube=cube; Active=new bool[level.arrows.Length]; Paths=new List<Vector3>[Active.Length];DotPositions=new List<Vector3>[Active.Length];
+            initialIce = Array.ConvertAll(level.arrows, arrow => Mathf.Max(0, arrow.IceCount));
+            HasIce = Array.Exists(initialIce, count => count > 0);
+            HasKeyLocks = Array.Exists(level.arrows, arrow => arrow.KeyID > 0);
             SwitchGates = cube ? null : (level as ArrowSwitchLevelData)?.switchGates;
             Chameleon = level as ArrowChameleonLevelData;
             if (Chameleon != null)
@@ -304,9 +312,118 @@ namespace DrawArrow
         int Face(Vector3 p){var delta=p-(Vector3)Key(p);if(Mathf.Abs(delta.x)>=Mathf.Abs(delta.y)&&Mathf.Abs(delta.x)>=Mathf.Abs(delta.z))return delta.x>=0?0:1;if(Mathf.Abs(delta.y)>=Mathf.Abs(delta.z))return delta.y>=0?2:3;return delta.z>=0?4:5;}
         long SurfaceKey(Vector3 p,int face){var v=Key(p);return ((long)v.z*Level.height*Level.width+v.y*Level.width+v.x)*6+face;}
         public bool IsMechanism(int i)=>Cube&&(Level.arrows[i].special==3003||Level.arrows[i].special==3004);
+        public bool IsKeyArrow(int arrow) => Level.arrows[arrow].KeyID > 0 && Level.arrows[arrow].CarriesKey;
+        public bool IsLocked(int arrow)
+        {
+            var data = Level.arrows[arrow];
+            return data.KeyID > 0 && !data.CarriesKey && !collectedKeys.ContainsKey(data.KeyID);
+        }
+
+        public bool CollectExitedKey(int arrow)
+        {
+            if (Active[arrow] || !IsKeyArrow(arrow) || !collectedKeyArrows.Add(arrow)) return false;
+            int key = Level.arrows[arrow].KeyID;
+            collectedKeys.TryGetValue(key, out int count);
+            collectedKeys[key] = count + 1;
+            return count == 0;
+        }
+
+        public bool FindFirstKeyUnlock(out int key, out int locked)
+        {
+            key = locked = -1;
+            if (Remaining != TargetCount) return false;
+            for (int arrow = 0; arrow < Active.Length; arrow++)
+            {
+                if (!IsKeyArrow(arrow) || !Remove(arrow)) continue;
+                int keyID = Level.arrows[arrow].KeyID;
+                for (int target = 0; target < Active.Length; target++)
+                {
+                    var data = Level.arrows[target];
+                    if (data.KeyID != keyID || data.CarriesKey || !CanExit(target)) continue;
+                    key = arrow;
+                    locked = target;
+                    break;
+                }
+                Restore(arrow);
+                if (key >= 0) return true;
+            }
+            return false;
+        }
+        // Each successful removal melts one layer. Restoring an arrow reverses that removal.
+        public int IceCount(int i) => Mathf.Max(0, initialIce[i] - (TargetCount - Remaining));
+        public bool IceJustBroke(int i) => Active[i] && initialIce[i] > 0 &&
+            initialIce[i] == TargetCount - Remaining;
+
+        public bool FindFirstThaw(out int starter, out int frozen)
+        {
+            starter = -1;
+            frozen = Array.IndexOf(initialIce, 1);
+            if (frozen < 0 || Remaining != TargetCount) return false;
+            for (int arrow = 0; arrow < Active.Length; arrow++)
+            {
+                if (!Remove(arrow, deferKey: true)) continue;
+                bool canThawAndExit = CanExit(frozen);
+                Restore(arrow);
+                if (!canThawAndExit) continue;
+                starter = arrow;
+                return true;
+            }
+            return false;
+        }
+
+        public void RelocateIceForRestart(ArrowBoard previous, bool keepFirstThaw = false)
+        {
+            var layers = Array.FindAll(initialIce, count => count > 0);
+            if (layers.Length == 0 || previous.Active.Length != Active.Length) return;
+            Array.Sort(layers);
+
+            // A slot can hold N layers if N arrows precede it in a full solution.
+            int[] order = Solve(null);
+            if (order.Length != TargetCount) return;
+            var placement = new int[initialIce.Length];
+            bool reserveThawTarget = keepFirstThaw && layers[0] == 1 && order.Length > 1;
+            if (reserveThawTarget)
+            {
+                var unlocked = CreateSimulation(null);
+                unlocked.Remove(order[0]);
+                int thawTarget = order[1];
+                foreach (int arrow in order)
+                {
+                    if (Level.arrows[arrow].KeyID > 0 || previous.initialIce[arrow] != 0 || !unlocked.CanExit(arrow)) continue;
+                    thawTarget = arrow;
+                    break;
+                }
+                placement[thawTarget] = 1;
+            }
+            for (int layer = layers.Length - 1; layer >= 0; layer--)
+            {
+                int count = layers[layer];
+                if (layer == 0 && reserveThawTarget) continue;
+                int fallback = -1;
+                int selected = -1;
+                for (int step = order.Length - 1; step >= count; step--)
+                {
+                    int arrow = order[step];
+                    if (placement[arrow] != 0 || Level.arrows[arrow].KeyID > 0) continue;
+                    if (previous.initialIce[arrow] == 0)
+                    {
+                        selected = arrow;
+                        break;
+                    }
+                    fallback = arrow;
+                }
+                if (selected < 0) selected = fallback;
+                if (selected < 0) return;
+                placement[selected] = count;
+            }
+            if (Solve(placement).Length == TargetCount)
+                Array.Copy(placement, initialIce, initialIce.Length);
+        }
+
         public bool CanExit(int i)
         {
             if(i<0 || i>=Active.Length || !Active[i] || Paths[i].Count==0 || IsMechanism(i)) return false;
+            if (IceCount(i) > 0 || IsLocked(i)) return false;
             if(Cube)return CubeRoute(i,false,out _)||(Level.arrows[i].special==3002&&CubeRoute(i,true,out _));
             if (ChameleonGateLocked(i)) return false;
             if (!float.IsPositiveInfinity(ClosedGateDistance(i))) return false;
@@ -433,18 +550,23 @@ namespace DrawArrow
             }
             return false;
         }
-        public bool Remove(int i)
+        public bool Remove(int i) => Remove(i, deferKey: false);
+
+        public bool Remove(int i, bool deferKey)
         {
             if(!CanExit(i))return false;
             if(Cube){if(!CubeRoute(i,false,out int receiver))CubeRoute(i,true,out receiver);if(receiver>=0){Active[receiver]=false;parkedAt[i]=receiver;}}
             ToggleSwitchFor(i);
             CycleChameleonNeighbors(i, 1);
-            Active[i]=false;Remaining--;Rebuild();return true;
+            Active[i]=false;Remaining--;Rebuild();
+            if (!deferKey) CollectExitedKey(i);
+            return true;
         }
 
         public bool RotateWorkshopArrow(int index, bool undo = false)
         {
-            if (workshopDirections == null || (uint)index >= Active.Length || !Active[index]) return false;
+            if (workshopDirections == null || (uint)index >= Active.Length || !Active[index] ||
+                (!undo && (IceCount(index) > 0 || IsLocked(index)))) return false;
             if (undo ? WorkshopTurnsRemaining >= ((ArrowWorkshopLevelData)Level).rotateBudget : WorkshopTurnsRemaining <= 0)
                 return false;
 
@@ -470,6 +592,12 @@ namespace DrawArrow
         public void Restore(int i)
         {
             if(i<0||i>=Active.Length||Active[i])return;
+            if (collectedKeyArrows.Remove(i))
+            {
+                int key = Level.arrows[i].KeyID;
+                if (collectedKeys[key] == 1) collectedKeys.Remove(key);
+                else collectedKeys[key]--;
+            }
             ToggleSwitchFor(i);
             CycleChameleonNeighbors(i, 2);
             Active[i]=true;
@@ -478,9 +606,20 @@ namespace DrawArrow
             Rebuild();
         }
         public int Hint() { for(int i=0;i<Active.Length;i++)if(CanExit(i))return i;return -1; }
-        public int[] Solve()
+        public int[] Solve() => Solve(initialIce);
+
+        ArrowBoard CreateSimulation(int[] icePlacement)
         {
-            var copy = new ArrowBoard(Level,Cube,flatDirections!=null,compactLayout,preserveSourceLengths,searchHoles); var result=new List<int>();
+            var copy = new ArrowBoard(Level,Cube,flatDirections!=null,compactLayout,preserveSourceLengths,searchHoles);
+            if (icePlacement == null) Array.Clear(copy.initialIce, 0, copy.initialIce.Length);
+            else Array.Copy(icePlacement, copy.initialIce, initialIce.Length);
+            return copy;
+        }
+
+        int[] Solve(int[] icePlacement)
+        {
+            var copy = CreateSimulation(icePlacement);
+            var result = new List<int>();
             while(copy.Remaining>0) {int i=copy.Hint();if(i<0)break;copy.Remove(i);result.Add(i);}
             return result.ToArray();
         }
