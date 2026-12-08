@@ -116,6 +116,18 @@ namespace DrawArrow.Editor
                 AssetDatabase.SaveAssets();
             }
         }
+
+        [MenuItem("Draw Arrow/Build iOS")]
+        public static void BuildIos()
+        {
+            PlayerSettings.bundleVersion = "1.1";
+            PlayerSettings.iOS.buildNumber = "2";
+            PlayerSettings.iOS.appleDeveloperTeamID = "44HB9RGQ84";
+            PlayerSettings.iOS.appleEnableAutomaticSigning = true;
+            PlayerSettings.SetScriptingBackend(UnityEditor.Build.NamedBuildTarget.iOS, ScriptingImplementation.IL2CPP);
+            AssetDatabase.SaveAssets();
+            Build(new BuildPlayerOptions { scenes = new[] { ScenePath }, locationPathName = "Builds/iOS-1.1", target = BuildTarget.iOS, options = BuildOptions.None });
+        }
         static void Build(BuildPlayerOptions options)
         {
             var report=BuildPipeline.BuildPlayer(options);if(report.summary.result!=BuildResult.Succeeded)throw new Exception("Build failed: "+report.summary.result);

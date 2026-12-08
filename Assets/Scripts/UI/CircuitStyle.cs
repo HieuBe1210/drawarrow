@@ -13,6 +13,79 @@ namespace DrawArrow
         internal static Color Foreground => Theme == 2 ? Ink.Hex("F2F3FA") : Ink.Hex("252D42");
         internal static Color Accent => Theme == 2 ? Ink.Hex("666ABC") : Ink.Hex("45488E");
         internal static Color ArrowInk => Theme == 2 ? Ink.Hex("D5D8FA") : Ink.Hex("414580");
+
+        // One stable color per material keeps neighboring paths reading as a
+        // single part of the picture, rather than a patchwork of arrow shades.
+        static readonly Color[] ShapePalette =
+        {
+            Ink.Hex("C83D43"), Ink.Hex("BF542E"), Ink.Hex("A96B16"),
+            Ink.Hex("8A791B"), Ink.Hex("60852B"), Ink.Hex("318451"),
+            Ink.Hex("248775"), Ink.Hex("267F9D"), Ink.Hex("376CB0"),
+            Ink.Hex("6559AE"), Ink.Hex("964BA0"), Ink.Hex("BA427A")
+        };
+        static readonly System.Collections.Generic.Dictionary<int, Color> shapeInkCache = new();
+
+        internal static Color ShapeArrowInk(int rgb, int theme)
+        {
+            int key = rgb | (theme << 24);
+            if (shapeInkCache.TryGetValue(key, out var cached)) return cached;
+            var source = (Color)new Color32((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb, 255);
+            Color.RGBToHSV(source, out float hue, out float saturation, out float value);
+            Color color;
+            // These four source inks are alternating decorative shades on
+            // monochrome icons. Unify them so they reveal the silhouette.
+            if (rgb is 0x3C527D or 0x6275A6 or 0x6E6098 or 0x538093)
+                color = Ink.Hex("355F88");
+            else if (saturation < .42f)
+                color = value >= .6f ? Ink.Hex("788B9F") : Ink.Hex("34475C");
+            else if (hue >= .04f && hue < .14f && value < .68f)
+                color = Ink.Hex("885631");
+            else
+            {
+                color = ShapePalette[0];
+                float nearest = float.MaxValue;
+                foreach (var candidate in ShapePalette)
+                {
+                    Color.RGBToHSV(candidate, out float candidateHue, out _, out _);
+                    float distance = Mathf.Abs(hue - candidateHue);
+                    distance = Mathf.Min(distance, 1 - distance);
+                    if (distance >= nearest) continue;
+                    nearest = distance;
+                    color = candidate;
+                }
+            }
+
+            // Keep the material hue while making every stroke visible on the
+            // selected background, including the dark theme.
+            float background = ShapeLuminance(ThemeBackground(theme));
+            Color target = theme == 2 ? Color.white : Color.black;
+            const float minimumContrast = 4.5f;
+            if (ShapeContrast(color, background) < minimumContrast)
+            {
+                float low = 0, high = 1;
+                for (int step = 0; step < 12; step++)
+                {
+                    float middle = (low + high) * .5f;
+                    if (ShapeContrast(Color.Lerp(color, target, middle), background) < minimumContrast) low = middle;
+                    else high = middle;
+                }
+                color = Color.Lerp(color, target, high);
+            }
+            shapeInkCache[key] = color;
+            return color;
+        }
+
+        static float ShapeLuminance(Color color)
+        {
+            float Linear(float channel) => channel <= .04045f ? channel / 12.92f : Mathf.Pow((channel + .055f) / 1.055f, 2.4f);
+            return .2126f * Linear(color.r) + .7152f * Linear(color.g) + .0722f * Linear(color.b);
+        }
+
+        static float ShapeContrast(Color color, float background)
+        {
+            float luminance = ShapeLuminance(color);
+            return (Mathf.Max(luminance, background) + .05f) / (Mathf.Min(luminance, background) + .05f);
+        }
         internal static Color Panel => Theme == 2 ? Ink.Hex("292F46") : Ink.Hex("FCFBFD");
         internal static Color SoftControl => Theme == 2 ? Ink.Hex("363D57") : Ink.Hex("E3E4EB");
         internal static Color ControlInk => Theme == 2 ? Ink.Hex("E1E4F6") : Ink.Hex("404861");

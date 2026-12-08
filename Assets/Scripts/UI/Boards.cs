@@ -621,6 +621,8 @@ namespace DrawArrow
             if(Mode==GameMode.Countdown&&i==UrgentArrow())return Ink.Red;
             if(Arrows.Cube)return Ink.Palette[Mathf.Abs(Level.arrows[i].points[0]%6)%7];
             int rgb = Level.arrows[i].inkRgb;
+            if (Level.category == "shape" && rgb != 0)
+                return CircuitStyle.ShapeArrowInk(rgb, CircuitStyle.Theme);
             if (Mode == GameMode.Classic && rgb != 0)
                 return new Color32((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb, 255);
             return CircuitStyle.ArrowInk;
