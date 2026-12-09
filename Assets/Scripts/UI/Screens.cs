@@ -1514,8 +1514,8 @@ namespace DrawArrow
             bool enabled = GUI.enabled;
             GUI.enabled = enabled && !teachZoom && !teachFirstTap;
             if (teachZoom) Ink.Card(plus, CircuitStyle.Accent, 18);
-            if (Ink.HitButton(minus, GUIContent.none, GUIStyle.none)) zoom = Mathf.Max(.6f, zoom - .25f);
-            if (Ink.HitButton(reset, GUIContent.none, GUIStyle.none)) { zoom = 1; pan = Vector2.zero; }
+            if (Ink.HitButton(minus, GUIContent.none, GUIStyle.none)) SetBoardZoom(zoom - .25f);
+            if (Ink.HitButton(reset, GUIContent.none, GUIStyle.none)) ResetBoardZoom();
             GUI.enabled = enabled && !teachFirstTap;
             if (Ink.HitButton(plus, GUIContent.none, GUIStyle.none)) SetBoardZoom(zoom + .25f);
             Ink.TextAt(minus, "−", 44, FG, TextAnchor.MiddleCenter);

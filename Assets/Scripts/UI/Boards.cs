@@ -39,6 +39,13 @@ namespace DrawArrow
         readonly ArrowPressGesture arrowPress=new ArrowPressGesture();
         int boardFingerId = -1;
         int boardTouchFrame = -1;
+        bool pinchingBoard;
+        Vector2 pinchCenter, panVelocity, lastEmptyTap;
+        float pinchDistance, lastDragAt;
+        float lastEmptyTapAt = float.NegativeInfinity;
+        int panFrame = -1;
+        Rect zoomViewport;
+        Vector2 fitBoardSize;
         float ArrowTapRadius => Application.isMobilePlatform ? Mathf.Clamp(62 * scale, 22, 38) / scale : 14 / scale;
         float ArrowTapSlop => Application.isMobilePlatform ? Mathf.Clamp(56 * scale, 22, 34) / scale : 18 / scale;
         int PreviewArrow=>arrowPress.Held?arrowPress.Arrow:-1;
@@ -46,7 +53,7 @@ namespace DrawArrow
         float ArrowVisualCell=>Arrows.Cube?boardCell*Mathf.Max(1,Level.arrowVisualScale):boardCell;
         float ArrowStrokeWidth => Mathf.Min(Arrows.Cube ? float.PositiveInfinity : ArrowVisualCell * .25f,
                 Mathf.Clamp(ArrowVisualCell * .20f, 1.8f / scale, 12f / scale));
-        void CancelArrowPress(){arrowPress.Cancel();draggingBoard=false;pointerMoved=false;boardFingerId=-1;}
+        void CancelArrowPress(){arrowPress.Cancel();draggingBoard=false;pointerMoved=false;boardFingerId=-1;panVelocity=Vector2.zero;pinchingBoard=false;lastEmptyTapAt=float.NegativeInfinity;}
         void OnApplicationFocus(bool focused)
         {
             if (!focused) CancelArrowPress();
@@ -88,10 +95,28 @@ namespace DrawArrow
             var e = Event.current;
             bool tutorialBlocksBoard = (TeachingArrowSwitch && SwitchTutorialArrow < 0) ||
                 (TeachingWorkshop && workshopTutorial == WorkshopTutorialStep.ChooseTool);
-            boardCell=BoardLayout.FitBestOrientation(r, Arrows.ContentBounds, out rotateArrowBoard,
-                Arrows.Cube || Level.PreserveBoardOrientation, Arrows.ReferenceBounds) * zoom;
-            projectedCenter=r.center+pan;
+            float fitCell=BoardLayout.FitBestOrientation(r, Arrows.ContentBounds, out rotateArrowBoard,
+                Arrows.Cube || Level.PreserveBoardOrientation, Arrows.ReferenceBounds);
             if(!CanInteract || tutorialBlocksBoard)CancelArrowPress();
+            zoomViewport = r;
+            fitBoardSize = ((rotateArrowBoard ? new Vector2(Arrows.ContentBounds.height, Arrows.ContentBounds.width)
+                : Arrows.ContentBounds.size) + Vector2.one) * fitCell;
+            if (!Arrows.Cube) pan = ClampBoardPan(pan);
+            if (!Arrows.Cube && e.type == EventType.Repaint && panFrame != Time.frameCount)
+            {
+                panFrame = Time.frameCount;
+                if (!draggingBoard && !pinchingBoard && panVelocity.sqrMagnitude > 1)
+                {
+                    float dt = Mathf.Min(Time.unscaledDeltaTime, .05f);
+                    var next = ClampBoardPan(pan + panVelocity * dt);
+                    if (next.x == pan.x) panVelocity.x = 0;
+                    if (next.y == pan.y) panVelocity.y = 0;
+                    pan = next;
+                    panVelocity *= Mathf.Exp(-9 * dt);
+                }
+            }
+            boardCell = fitCell * zoom;
+            projectedCenter = r.center + pan;
             arrowPress.Tick(Time.unscaledTime);
             if(Arrows.Cube){if(!cubeArtwork)cubeArtwork=gameObject.AddComponent<CubeArtRenderer>();cubeArtwork.Draw(r,Arrows,yaw,pitch,roll,zoom,hint,hintUntil);}
             else if (e.type == EventType.Repaint)
@@ -150,7 +175,7 @@ namespace DrawArrow
                 return;
             }
             if(e.type==EventType.ScrollWheel&&r.Contains(e.mousePosition))
-            {SetBoardZoom(zoom-e.delta.y*.08f);e.Use();}
+            {ZoomBoardAt(zoom-e.delta.y*.08f, e.mousePosition, e.mousePosition);e.Use();}
             if(e.type==EventType.MouseDown&&e.button==0&&r.Contains(e.mousePosition))
             {BeginBoardPress(e.mousePosition);e.Use();}
             if(e.type==EventType.MouseDrag&&draggingBoard)
@@ -260,37 +285,50 @@ namespace DrawArrow
 
             int activeCount = 0;
             Touch first = default, second = default;
-            bool trackedTouchFound = false;
+            Touch? tracked = null;
             for (int index = 0; index < Input.touchCount; index++)
             {
                 var touch = Input.GetTouch(index);
                 if (touch.fingerId == boardFingerId)
                 {
-                    trackedTouchFound = true;
-                    if (touch.phase == TouchPhase.Ended) EndBoardPress(BoardPoint(touch.position), viewport);
-                    else if (touch.phase == TouchPhase.Canceled) CancelArrowPress();
+                    tracked = touch;
                 }
                 if (touch.phase == TouchPhase.Ended || touch.phase == TouchPhase.Canceled) continue;
                 if (activeCount == 0) first = touch;
                 else if (activeCount == 1) second = touch;
                 activeCount++;
             }
-            if (!CanInteract || (boardFingerId >= 0 && !trackedTouchFound)) CancelArrowPress();
-            if (!CanInteract || activeCount == 0) return;
-
             var position = BoardPoint(first.position);
             if (activeCount > 1)
             {
-                CancelArrowPress();
-                if (activeCount == 2 && viewport.Contains(position) && viewport.Contains(BoardPoint(second.position)) &&
-                    (first.phase == TouchPhase.Moved || second.phase == TouchPhase.Moved))
+                if (!pinchingBoard) CancelArrowPress();
+                var secondPosition = BoardPoint(second.position);
+                if (activeCount != 2 || (!pinchingBoard &&
+                    (!viewport.Contains(position) || !viewport.Contains(secondPosition)))) return;
+                var center = (position + secondPosition) * .5f;
+                float distance = Mathf.Max(1, Vector2.Distance(position, secondPosition));
+                if (pinchingBoard) ZoomBoardAt(zoom * distance / pinchDistance, pinchCenter, center);
+                pinchingBoard = true;
+                pinchCenter = center;
+                pinchDistance = distance;
+                return;
+            }
+            if (pinchingBoard)
+            {
+                pinchingBoard = false;
+                if (activeCount == 1 && !Arrows.Cube && !TeachingZoom)
                 {
-                    var separation = first.position - second.position;
-                    float previous = (separation - first.deltaPosition + second.deltaPosition).magnitude;
-                    SetBoardZoom(zoom + (separation.magnitude - previous) / 800);
+                    lastPointer = pointerStart = position;
+                    draggingBoard = pointerMoved = true;
+                    boardFingerId = first.fingerId;
                 }
                 return;
             }
+            if (tracked.HasValue && tracked.Value.phase == TouchPhase.Ended)
+                EndBoardPress(BoardPoint(tracked.Value.position), viewport);
+            else if (boardFingerId >= 0 && (!tracked.HasValue || tracked.Value.phase == TouchPhase.Canceled))
+                CancelArrowPress();
+            if (activeCount == 0) return;
             if (first.phase == TouchPhase.Began && viewport.Contains(position))
             {
                 BeginBoardPress(position);
@@ -306,6 +344,8 @@ namespace DrawArrow
             int arrow = Arrows.Cube ? -1 : PickBoardPressArrow(position);
             if ((TeachingFirstTap || TeachingArrowSwitch || TeachingWorkshop || TeachingFreeze || TeachingKeyLock) && arrow < 0) return;
             lastPointer = pointerStart = position;
+            panVelocity = Vector2.zero;
+            lastDragAt = Time.unscaledTime;
             draggingBoard = true;
             pointerMoved = false;
             arrowPress.Begin(arrow, position, Time.unscaledTime, ArrowTapSlop);
@@ -331,10 +371,22 @@ namespace DrawArrow
             return arrow >= 0 && ArrowHitDistance(arrow, position) < ArrowTapRadius ? arrow : -1;
         }
 
-        void SetBoardZoom(float value)
+        Vector2 ClampBoardPan(Vector2 value) => BoardLayout.ClampPan(value, zoomViewport.size, fitBoardSize * zoom);
+
+        void SetBoardZoom(float value) => ZoomBoardAt(value, zoomViewport.center, zoomViewport.center);
+
+        void ResetBoardZoom()
+        {
+            zoom = 1;
+            pan = panVelocity = Vector2.zero;
+        }
+
+        void ZoomBoardAt(float value, Vector2 from, Vector2 to)
         {
             if (TeachingFirstTap || TeachingArrowSwitch || TeachingWorkshop || TeachingFreeze || TeachingKeyLock) return;
-            zoom = Mathf.Clamp(value, TeachingZoom ? 1 : .6f, 4);
+            float previous = zoom;
+            zoom = Mathf.Clamp(value, Arrows.Cube && !TeachingZoom ? .6f : 1, 4);
+            if (!Arrows.Cube) pan = ClampBoardPan(BoardLayout.ZoomAround(zoomViewport.center, pan, from, to, zoom / previous));
             if (TeachingZoom && zoom >= 1.05f) zoomTutorialComplete = true;
         }
 
@@ -344,7 +396,7 @@ namespace DrawArrow
             bool onPressedArrow = !Arrows.Cube && arrowPress.Arrow >= 0 &&
                 ArrowHitDistance(arrowPress.Arrow, position) < ArrowTapRadius;
             arrowPress.Move(position, onPressedArrow);
-            if (pointerMoved && !onPressedArrow)
+            if (pointerMoved)
             {
                 var delta = position - lastPointer;
                 if (Arrows.Cube)
@@ -352,7 +404,16 @@ namespace DrawArrow
                     yaw += delta.x * .4f;
                     pitch = Mathf.Clamp(pitch + delta.y * .3f, -80, 80);
                 }
-                else if (zoom > 1) pan += delta;
+                else
+                {
+                    float now = Time.unscaledTime;
+                    var next = ClampBoardPan(pan + delta);
+                    var velocity = (next - pan) / Mathf.Max(.01f, now - lastDragAt);
+                    if (velocity.sqrMagnitude > 1440000) velocity = velocity.normalized * 1200;
+                    panVelocity = Vector2.Lerp(panVelocity, velocity, .55f);
+                    pan = next;
+                    lastDragAt = now;
+                }
             }
             lastPointer = position;
         }
@@ -363,11 +424,30 @@ namespace DrawArrow
             draggingBoard = false;
             boardFingerId = -1;
             int pressed = arrowPress.Release(Time.unscaledTime);
+            if (!pointerMoved || Time.unscaledTime - lastDragAt > .10f)
+                panVelocity = Vector2.zero;
             float slop = ArrowTapSlop;
             if (!wasDragging || pointerMoved || (position - pointerStart).sqrMagnitude > slop * slop ||
                 !viewport.Contains(position)) return;
             int hit = Arrows.Cube ? PickBoardPressArrow(position) : pressed;
-            if (hit < 0) return;
+            if (hit < 0)
+            {
+                if (Arrows.Cube || TeachingFirstTap || TeachingZoom || TeachingArrowSwitch ||
+                    TeachingWorkshop || TeachingFreeze || TeachingKeyLock || PickArrow(position) >= 0) return;
+                float now = Time.unscaledTime;
+                if (now - lastEmptyTapAt <= .30f && (position - lastEmptyTap).sqrMagnitude <= 1600)
+                {
+                    ZoomBoardAt(zoom > 1.01f ? 1 : 2.25f, position, position);
+                    lastEmptyTapAt = float.NegativeInfinity;
+                }
+                else
+                {
+                    lastEmptyTapAt = now;
+                    lastEmptyTap = position;
+                }
+                return;
+            }
+            lastEmptyTapAt = float.NegativeInfinity;
             if (Mode == GameMode.Reasoning && elapsed > 3 && hit != revealArrow)
             {
                 Play("arrow_click", .48f);
