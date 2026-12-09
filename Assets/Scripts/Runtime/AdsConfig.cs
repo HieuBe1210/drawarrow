@@ -30,7 +30,7 @@ namespace DrawArrow
             { "ads_banner_type", 1 },
             { "ads_banner_id", "" },
             { "ads_banner_id_admob", "" },
-            { "ads_banner_admob_type", 2 },
+            { "ads_banner_admob_type", 2 }, // 1: Banner (320x50), 2: Large Banner (320x100).
             { "ads_reward_type", 1 },
             { "ads_reward_id", "" },
             { "ads_reward_id_admob", "" },

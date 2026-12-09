@@ -6,7 +6,7 @@ Firebase Remote Config dùng [mẫu cấu hình](ads-remote-config.template.json
 | --- | --- |
 | App Open | `ads_aoa_show` cho lần mở mới, `ads_aoa_resume_game_show` cho lần trở lại từ nền. Số lần mở được lưu trên máy và tăng khi khởi động mới. Hai vị trí dùng chung cooldown 10 giây mặc định. |
 | Interstitial | `ads_inter_shown_on_level_end` bật khi người chơi bấm tiếp sau khi thắng. Tần suất tính từ `ads_inter_start_level`. Ad break cần ID riêng và khoảng thời gian dương, dùng chung cooldown với interstitial cuối màn. Đặt `ads_inter_ad_break_time=0` để tắt ad break. |
-| Banner | `ads_banner_show` bật banner dưới màn hình. `ads_banner_admob_type=1` dùng Large Banner, `2` dùng Adaptive Banner. |
+| Banner | `ads_banner_show` bật banner dưới màn hình. `ads_banner_admob_type=1` dùng Banner nhỏ (320×50 dp), `2` dùng Large Banner (320×100 dp, mặc định). `ads_banner_type=1` chọn AdMob. |
 | Rewarded | Nút nhận hint hoặc chơi tiếp sau khi thua. Nếu ID từ Remote Config để trống, dùng cấu hình hiện tại trong `Resources/AdMobHintSettings.json`. |
 | MREC và Native | Dùng khoảng trống phía trên màn tải hoặc popup. Native dùng mẫu nhỏ có headline, icon và CTA, chỉ được thử nếu MREC tắt, tải lỗi hoặc vị trí thiếu chỗ. |
 | Collapsible Banner | Dùng ID banner riêng, ở đáy màn hình. Chỉ yêu cầu ở lần đổi màn hoặc đóng popup đủ điều kiện sau khoảng thời gian cấu hình. Banner thường được khôi phục khi vị trí collapsible bị đóng hoặc tải lỗi. |

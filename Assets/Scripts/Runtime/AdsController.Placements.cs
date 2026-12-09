@@ -18,7 +18,8 @@ namespace DrawArrow
         public float BottomInset => footerVisible ? footer == null ? PreviewFooterHeight : footerHeight : 0;
         float previewPanelHeight;
         bool previewMrec;
-        float PreviewFooterHeight => Screen.height * .075f;
+        bool UseLargeBanner => config.Count("banner_admob_type") == 2;
+        float PreviewFooterHeight => Screen.height * (!footerIsCollapse && !UseLargeBanner ? .0375f : .075f);
         string ConfiguredBannerId => config.Flag("banner_show") && config.Count("banner_type") == 1
             ? config.Unit("banner") : "";
 
@@ -128,10 +129,11 @@ namespace DrawArrow
             ShowEditorFooter();
 #else
             int width = MobileAds.Utils.GetDeviceSafeWidth();
-            if (width <= 0 || (!footerIsCollapse && config.Count("banner_admob_type") == 1 && width < 320))
+            if (width <= 0 || (!footerIsCollapse && width < 320))
                 return;
-            var size = footerIsCollapse || config.Count("banner_admob_type") != 1
-                ? AdSize.GetCurrentOrientationAnchoredAdaptiveBannerAdSizeWithWidth(width) : AdSize.LargeBanner;
+            var size = footerIsCollapse
+                ? AdSize.GetCurrentOrientationAnchoredAdaptiveBannerAdSizeWithWidth(width)
+                : UseLargeBanner ? AdSize.LargeBanner : AdSize.Banner;
             var view = footer = new BannerView(id, size, AdPosition.Bottom);
             view.Hide();
             view.OnAdImpressionRecorded += () => Dispatch(() =>

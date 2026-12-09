@@ -179,6 +179,7 @@
       }
     },
     "ads_banner_admob_type": {
+      "description": "1 = Banner (320x50 dp), 2 = Large Banner (320x100 dp).",
       "defaultValue": {
         "value": "2"
       },
