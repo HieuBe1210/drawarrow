@@ -1,0 +1,52 @@
+{
+  "passed": true,
+  "dailyWin": {
+    "passed": true,
+    "checks": 48
+  },
+  "dailyChallengeRegression": {
+    "passed": true,
+    "checks": 45
+  },
+  "featureUnlockRegression": {
+    "passed": true,
+    "checks": 18,
+    "starRaceUnlockLevel": 11,
+    "dailyUnlockLevel": 7,
+    "moreGamesUnlockLevel": 16
+  },
+  "visualReview": {
+    "passed": true,
+    "sampleData": true,
+    "states": [
+      "gift ready",
+      "gift claimed",
+      "day seven"
+    ],
+    "themes": [
+      "light",
+      "dark"
+    ]
+  },
+  "rules": {
+    "timezone": "UTC",
+    "unlocks": "Mainline index >= 2, after the first install calendar day",
+    "eligibleWins": [
+      "Classic",
+      "today Daily Challenge"
+    ],
+    "rewardHints": [
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      3
+    ],
+    "sameDayWins": "count once",
+    "missingDay": "reset streak",
+    "testWins": "excluded"
+  },
+  "validationScope": "Unity editor checks and desktop preview; not tested on a physical mobile device."
+}

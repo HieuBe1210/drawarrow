@@ -8,6 +8,16 @@ namespace DrawArrow
 
         internal static AudioClip Create(string cue)
         {
+            if (cue == "arrow_out_soft")
+            {
+                var release = Resources.Load<AudioClip>("Audio/arrow_release");
+                if (release != null) return release;
+            }
+            else
+            {
+                var designed = Resources.Load<AudioClip>("Audio/Designed/" + cue);
+                if (designed != null) return designed;
+            }
             if (cue == "result_pass") return CreateClip(cue, VictoryFanfare());
             if (cue == "result_fireworks") return CreateClip(cue, Fireworks());
 

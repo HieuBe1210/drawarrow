@@ -1,0 +1,27 @@
+{
+  "passed": true,
+  "unity": "6000.3.10f1",
+  "standalonePreviewBuild": "succeeded",
+  "views": [
+    "Leaderboards shared rows (Classic/Daily)",
+    "Star Race weekly event shared rows"
+  ],
+  "rankColors": {
+    "1": "gold",
+    "2": "silver",
+    "3": "bronze"
+  },
+  "effects": [
+    "soft pulsing frame",
+    "moving rim highlight",
+    "medal sparkle"
+  ],
+  "actualRankUsed": true,
+  "sampleData": true,
+  "reviewedThemes": [
+    "light",
+    "dark"
+  ],
+  "animationPhaseImagesDiffer": true,
+  "scope": "Visual update; live leaderboard service and scoring unchanged."
+}

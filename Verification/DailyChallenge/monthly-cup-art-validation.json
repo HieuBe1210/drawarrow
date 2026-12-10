@@ -1,0 +1,14 @@
+{
+  "passed": true,
+  "scope": "Monthly cup artwork only; reward and progression logic unchanged",
+  "compiled": "Runtime C# compilation using Unity 6000.3.10f1 references succeeded",
+  "renderedShapes": 12,
+  "renderedStatesPerShape": 2,
+  "preview": "monthly-cup-designs.png",
+  "states": {
+    "earned": "gold",
+    "unearned": "neutral gray"
+  },
+  "medalTiers": false,
+  "review": "Inspected all 12 silhouettes and their small unearned variants; runtime adds the existing monthly jewel tint."
+}

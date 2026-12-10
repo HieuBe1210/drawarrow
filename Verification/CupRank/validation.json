@@ -1,0 +1,35 @@
+{
+  "feature": "Event Cup rank animation before Win",
+  "referenceVideo": "Screenrecording_20261210_160716.mp4",
+  "referenceSeconds": [
+    12,
+    17.1231
+  ],
+  "eligible": "Classic wins once Star Race is unlocked; capture/test wins excluded",
+  "sequence": [
+    "Final arrow flight",
+    "Victory confetti",
+    "Cup stars and rank movement",
+    "Win popup"
+  ],
+  "animationSeconds": 3.8,
+  "maxAdditionalNetworkWaitSeconds": 2.5,
+  "validation": {
+    "cupRank": 40,
+    "dailyWin": 48,
+    "dailyChallenge": 45,
+    "featureUnlocks": 18,
+    "total": 151,
+    "passed": true
+  },
+  "unityBuild": "6000.3.10f1 StandaloneOSX Development: Success",
+  "previewRankings": "Synthetic fixtures rendered by the actual GameApp UI; no live leaderboard submission",
+  "liveServerVerified": false,
+  "previewCases": [
+    "12331 to 12273",
+    "5 to 2 silver",
+    "4 to 1 gold dark theme",
+    "Offline local stars",
+    "Win after animation"
+  ]
+}

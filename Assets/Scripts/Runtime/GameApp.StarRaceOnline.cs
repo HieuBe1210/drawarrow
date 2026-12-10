@@ -51,6 +51,8 @@ namespace DrawArrow
 
         void OpenRankings(GameMode? mode)
         {
+            Play("rank_open", .4f);
+            cupRewardsOpen = false;
             starRaceOpen = true;
             SelectRanking(Array.IndexOf(RankedModes, mode) >= 0 ? mode : GameMode.Classic);
         }
@@ -107,11 +109,11 @@ namespace DrawArrow
             GameMode value => Progress.rankedLevels[(int)value]
         };
 
-        async Task SyncRankedWinAsync(GameMode mode)
+        async Task SyncRankedWinAsync(GameMode mode, bool syncWeekly = true)
         {
             if (string.IsNullOrEmpty(Application.cloudProjectId) || Array.IndexOf(RankedModes, (GameMode?)mode) < 0) return;
             await SyncRankingAsync(mode);
-            if (this && mode == GameMode.Classic && FeatureUnlocks.StarRaceUnlocked(Progress))
+            if (this && syncWeekly && mode == GameMode.Classic && FeatureUnlocks.StarRaceUnlocked(Progress))
                 await SyncRankingAsync(null);
         }
 
@@ -185,6 +187,7 @@ namespace DrawArrow
 
         async Task RefreshStarRaceAsync()
         {
+            if (rankingMode == null) { RefreshLocalCup(); return; }
             if (starRaceLoading) return;
             starRaceLoading = true;
             starRaceError = null;
@@ -247,6 +250,7 @@ namespace DrawArrow
                     string playerId = AuthenticationService.Instance.PlayerId;
                     starRacePlayerEntry = entries.Find(entry => entry.PlayerId == playerId);
                 }
+                if (mode == GameMode.Classic) AddCupBotsToClassicRanking();
             }
             catch (OperationCanceledException) when (timeout.IsCancellationRequested)
             {

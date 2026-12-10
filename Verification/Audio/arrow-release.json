@@ -1,0 +1,12 @@
+{
+  "file": "Assets/Resources/Audio/arrow_release.wav",
+  "originalSynthesis": true,
+  "duration": 0.16498866213151928,
+  "sampleRate": 44100,
+  "channels": 1,
+  "peak": 0.3,
+  "rms": 0.06562926436629285,
+  "clippedSamples": 0,
+  "referenceFamily": "arrow_sfx_gp_arrowwhoosh (timing and function)",
+  "cue": "arrow_out_soft"
+}

@@ -1,0 +1,28 @@
+{
+  "passed": true,
+  "unity": "6000.3.10f1",
+  "dailyChallenge": {
+    "passed": true,
+    "checks": 41
+  },
+  "featureUnlockRegression": {
+    "passed": true,
+    "checks": 18,
+    "starRaceUnlockLevel": 11,
+    "dailyUnlockLevel": 7,
+    "moreGamesUnlockLevel": 16
+  },
+  "visualReview": {
+    "passed": true,
+    "views": [
+      "calendar-light.png",
+      "calendar-dark.png",
+      "cups-light.png",
+      "cups-dark.png"
+    ],
+    "sampleData": true,
+    "renderedWith": "Unity standalone macOS, actual IMGUI at 540px width",
+    "note": "Preview fixtures illustrate completed and locked days and one earned monthly cup."
+  },
+  "scope": "Editor logic and desktop UI; no Android or iOS device test performed."
+}

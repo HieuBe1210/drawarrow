@@ -94,6 +94,9 @@ namespace DrawArrow
         public bool sound = true, vibration = true, dark,hasStartedGame; public string lastDaily = "";
         public List<string> dailyWins = new List<string>();
         public List<DailyTime> dailyTimes = new List<DailyTime>();
+        public List<string> dailyEntered = new List<string>();
+        public List<DailyRunState> dailyRuns = new List<DailyRunState>();
+        public DailyWinData dailyWin = new DailyWinData();
         public byte[] classicBestStars = new byte[CircuitLevels.MainSetCount];
         public List<StarRaceWeek> starRaceWeeks = new List<StarRaceWeek>();
         public int[] rankedLevels = new int[Modes.Names.Length];
@@ -108,6 +111,8 @@ namespace DrawArrow
     {
         public string monday;
         public int stars;
+        public bool botCupEntered, rewardClaimed;
+        public int rewardRank, rewardHints;
     }
 
     public static class StarRace
@@ -130,6 +135,7 @@ namespace DrawArrow
                 week = new StarRaceWeek { monday = key };
                 progress.starRaceWeeks.Add(week);
             }
+            week.botCupEntered = true;
             int previousStars = week.stars;
             week.stars += improvement;
             int reward = 0;
@@ -151,7 +157,9 @@ namespace DrawArrow
     {
         public static bool RecordWin(ProgressData progress, string date, int milliseconds)
         {
-            bool first = progress.lastDaily != date && !progress.dailyWins.Contains(date);
+            if (!DailyChallengeProgress.TryDate(date, out var day)) return false;
+            DailyChallengeProgress.Ensure(progress);
+            bool first = !DailyChallengeProgress.IsDayFinished(progress, day);
             if (first)
             {
                 progress.dailyWins.Add(date);
@@ -159,6 +167,9 @@ namespace DrawArrow
             }
 
             progress.lastDaily = date;
+            DailyChallengeProgress.MarkEntered(progress, day);
+            DailyChallengeProgress.ClearRun(progress, day);
+            milliseconds = Mathf.Max(1, milliseconds);
             var best = progress.dailyTimes.Find(record => record.date == date);
             if (best == null)
                 progress.dailyTimes.Add(new DailyTime { date = date, milliseconds = milliseconds });
@@ -168,7 +179,7 @@ namespace DrawArrow
         }
 
         public static int BestTime(ProgressData progress, string date)
-            => progress.dailyTimes.Find(record => record.date == date)?.milliseconds ?? 0;
+            => progress.dailyTimes?.Find(record => record != null && record.date == date)?.milliseconds ?? 0;
     }
     public static class SaveStore
     {
@@ -214,8 +225,7 @@ namespace DrawArrow
                 if(p!=null&&p.levels!=null&&p.levels.Length>=20&&p.levels.Length<=Modes.Names.Length)
                 {
                     if(p.levels.Length!=Modes.Names.Length)Array.Resize(ref p.levels,Modes.Names.Length);
-                    if(p.dailyWins==null)p.dailyWins=new List<string>();
-                    if(p.dailyTimes==null)p.dailyTimes=new List<DailyTime>();
+                    DailyChallengeProgress.Ensure(p);
                     if(p.classicBestStars?.Length!=CircuitLevels.MainSetCount)
                         Array.Resize(ref p.classicBestStars,CircuitLevels.MainSetCount);
                     if(p.starRaceWeeks==null)p.starRaceWeeks=new List<StarRaceWeek>();
@@ -229,12 +239,14 @@ namespace DrawArrow
                     else if(!json.Contains("\"hintEconomyVersion\""))p.hintEconomyVersion=1;
                     HintEconomy.UpgradeSave(p);
                     p.freeHints=Mathf.Max(0,p.freeHints);
+                    bool dailyWinNeedsSave = string.IsNullOrEmpty(p.dailyWin?.firstSeenDate);
+                    DailyWin.Ensure(p, DateTime.UtcNow, existingSave: true);
                     bool needsName = string.IsNullOrWhiteSpace(p.playerName);
                     bool needsAvatar = !json.Contains("\"avatarIndex\"") ||
                         (uint)p.avatarIndex >= ProgressData.ProfileAvatarCount;
                     if (needsName) p.playerName = CreateDefaultPlayerName();
                     if (needsAvatar) p.avatarIndex = DefaultProfileRandom.Next(ProgressData.ProfileAvatarCount);
-                    if (needsName || needsAvatar) Save(p);
+                    if (needsName || needsAvatar || dailyWinNeedsSave) Save(p);
                     return p;
                 }
             }
@@ -244,6 +256,7 @@ namespace DrawArrow
                 playerName = CreateDefaultPlayerName(),
                 avatarIndex = DefaultProfileRandom.Next(ProgressData.ProfileAvatarCount)
             };
+            DailyWin.Ensure(fresh, DateTime.UtcNow);
             Save(fresh);
             return fresh;
         }

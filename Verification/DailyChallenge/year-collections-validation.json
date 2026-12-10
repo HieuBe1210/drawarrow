@@ -1,0 +1,22 @@
+{
+  "daily": {
+    "passed": true,
+    "checks": 45
+  },
+  "unlocks": {
+    "passed": true,
+    "checks": 18,
+    "starRaceUnlockLevel": 11,
+    "dailyUnlockLevel": 7,
+    "moreGamesUnlockLevel": 16
+  },
+  "firstYear": 2026,
+  "preparedThroughYear": 2027,
+  "futureYearsHiddenUntilUTCNewYear": true,
+  "art2027": {
+    "monthlyShapes": 12,
+    "renderedStates": 24,
+    "preview": "monthly-cup-designs-2027.png",
+    "visuallyReviewed": true
+  }
+}
