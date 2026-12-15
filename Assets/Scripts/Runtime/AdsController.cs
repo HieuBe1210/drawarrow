@@ -10,12 +10,6 @@ namespace DrawArrow
 {
     public sealed partial class AdsController : MonoBehaviour
     {
-        [Serializable] sealed class RewardSettings
-        {
-            public bool useTestAds;
-            public string androidRewardedAdUnitId = "", iosRewardedAdUnitId = "";
-        }
-
         readonly AdsConfig config = new AdsConfig();
         readonly ConcurrentQueue<Action> callbacks = new ConcurrentQueue<Action>();
         const string OpenCountKey = "ads_app_open_count";
@@ -34,7 +28,6 @@ namespace DrawArrow
         float sessionStart, gameplayStart = -1, nextSdkTry, lastInter, lastBreak, lastCollapse;
         DateTime lastOpen;
         Action releaseFullScreen;
-        string fallbackRewardUnit;
 #if !UNITY_EDITOR
         RewardedAd cachedReward;
         string cachedRewardUnit;
@@ -136,7 +129,7 @@ namespace DrawArrow
             if (Online)
             {
                 remoteFetchAttempted = true;
-                var fetch = remote.FetchAsync(Application.isEditor ? TimeSpan.Zero : TimeSpan.FromHours(1));
+                var fetch = remote.FetchAsync(TimeSpan.Zero);
                 yield return new WaitUntil(() => fetch.IsCompleted);
                 if (fetch.Status == System.Threading.Tasks.TaskStatus.RanToCompletion)
                 {
@@ -208,7 +201,7 @@ namespace DrawArrow
 
         bool CanOpen(bool resume)
         {
-            return Automatic && config.Flag(resume ? "aoa_resume_game_show" : "aoa_show") &&
+            return Automatic && config.Flag(resume ? "aoa_resume_game" : "aoa_show") &&
                 config.Count("aoa_type") == 1 && config.Unit("aoa").Length > 0 &&
                 StartupCountEligible &&
                 level >= Mathf.Max(1, config.Count("aoa_start_level")) &&
@@ -238,7 +231,7 @@ namespace DrawArrow
 #if !UNITY_EDITOR
             if (Application.isMobilePlatform && sdkReady && Online && !Blocking &&
                 config.Count("reward_type") == 1 && Now >= retryRewardAt)
-                PreloadReward(RewardUnit());
+                PreloadReward(config.Unit("reward"));
 #endif
             int interval = config.Count("inter_ad_break_time");
             if (AdsRuntime && gameplay && interval > 0 && Now - lastBreak >= interval &&
@@ -290,25 +283,8 @@ namespace DrawArrow
         public void Show(Action<bool> callback)
         {
             if (Blocking || !foreground || !Online || config.Count("reward_type") != 1 ||
-                !RunFullScreen(RewardUnit(), Format.Rewarded, 10, () => Online, callback))
+                !RunFullScreen(config.Unit("reward"), Format.Rewarded, 10, () => Online, callback))
                 callback(false);
-        }
-
-        string RewardUnit()
-        {
-            string remoteUnit = config.Unit("reward");
-            if (remoteUnit.Length > 0) return remoteUnit;
-            if (fallbackRewardUnit != null) return fallbackRewardUnit;
-            var asset = Resources.Load<TextAsset>("AdMobHintSettings");
-            var settings = asset ? JsonUtility.FromJson<RewardSettings>(asset.text) : new RewardSettings();
-#if UNITY_IOS
-            return fallbackRewardUnit = settings.useTestAds ? "ca-app-pub-3940256099942544/1712485313" : settings.iosRewardedAdUnitId;
-#elif UNITY_ANDROID && !UNITY_EDITOR && !DEVELOPMENT_BUILD
-            string unit = settings.androidRewardedAdUnitId?.Trim() ?? "";
-            return fallbackRewardUnit = AdsConfig.IsDemoUnit(unit) ? "" : unit;
-#else
-            return fallbackRewardUnit = settings.useTestAds ? "ca-app-pub-3940256099942544/5224354917" : settings.androidRewardedAdUnitId;
-#endif
         }
 
         void Dispatch(Action callback, Action releaseIfDestroyed = null)

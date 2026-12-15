@@ -2,7 +2,7 @@
   "parameters": {
     "ads_aoa_show": {
       "defaultValue": {
-        "value": "false"
+        "value": "true"
       },
       "valueType": "BOOLEAN"
     },
@@ -24,27 +24,23 @@
       },
       "valueType": "NUMBER"
     },
-    "ads_aoa_id": {
+    "ads_aoa_id_admob": {
       "defaultValue": {
-        "value": "ca-app-pub-3940256099942544/9257395921"
+        "value": ""
       },
       "valueType": "STRING",
       "conditionalValues": {
-        "admob_ios_test": {
-          "value": "ca-app-pub-3940256099942544/5575463023"
+        "admob_ios": {
+          "value": ""
         }
       }
     },
-    "ads_aoa_id_admob": {
+    "ads_aoa_id_max": {
+      "description": "Base compatibility only. Arrow does not integrate MAX or pass this ID to AdMob.",
       "defaultValue": {
-        "value": "ca-app-pub-3940256099942544/9257395921"
+        "value": ""
       },
-      "valueType": "STRING",
-      "conditionalValues": {
-        "admob_ios_test": {
-          "value": "ca-app-pub-3940256099942544/5575463023"
-        }
-      }
+      "valueType": "STRING"
     },
     "ads_aoa_start_level": {
       "defaultValue": {
@@ -52,15 +48,15 @@
       },
       "valueType": "NUMBER"
     },
-    "ads_aoa_resume_game_show": {
+    "ads_aoa_resume_game": {
       "defaultValue": {
-        "value": "false"
+        "value": "true"
       },
       "valueType": "BOOLEAN"
     },
     "ads_inter_shown_on_level_end": {
       "defaultValue": {
-        "value": "false"
+        "value": "true"
       },
       "valueType": "BOOLEAN"
     },
@@ -70,27 +66,23 @@
       },
       "valueType": "NUMBER"
     },
-    "ads_inter_ad_break_id": {
+    "ads_inter_ad_break_id_admob": {
       "defaultValue": {
-        "value": "ca-app-pub-3940256099942544/1033173712"
+        "value": ""
       },
       "valueType": "STRING",
       "conditionalValues": {
-        "admob_ios_test": {
-          "value": "ca-app-pub-3940256099942544/4411468910"
+        "admob_ios": {
+          "value": ""
         }
       }
     },
-    "ads_inter_ad_break_id_admob": {
+    "ads_inter_ad_break_id_max": {
+      "description": "Base compatibility only. Arrow does not integrate MAX or pass this ID to AdMob.",
       "defaultValue": {
-        "value": "ca-app-pub-3940256099942544/1033173712"
+        "value": ""
       },
-      "valueType": "STRING",
-      "conditionalValues": {
-        "admob_ios_test": {
-          "value": "ca-app-pub-3940256099942544/4411468910"
-        }
-      }
+      "valueType": "STRING"
     },
     "ads_inter_start_level": {
       "defaultValue": {
@@ -122,27 +114,23 @@
       },
       "valueType": "NUMBER"
     },
-    "ads_inter_id": {
+    "ads_inter_id_admob": {
       "defaultValue": {
-        "value": "ca-app-pub-3940256099942544/1033173712"
+        "value": ""
       },
       "valueType": "STRING",
       "conditionalValues": {
-        "admob_ios_test": {
-          "value": "ca-app-pub-3940256099942544/4411468910"
+        "admob_ios": {
+          "value": ""
         }
       }
     },
-    "ads_inter_id_admob": {
+    "ads_inter_id_max": {
+      "description": "Base compatibility only. Arrow does not integrate MAX or pass this ID to AdMob.",
       "defaultValue": {
-        "value": "ca-app-pub-3940256099942544/1033173712"
+        "value": ""
       },
-      "valueType": "STRING",
-      "conditionalValues": {
-        "admob_ios_test": {
-          "value": "ca-app-pub-3940256099942544/4411468910"
-        }
-      }
+      "valueType": "STRING"
     },
     "ads_banner_show": {
       "defaultValue": {
@@ -156,27 +144,23 @@
       },
       "valueType": "NUMBER"
     },
-    "ads_banner_id": {
+    "ads_banner_id_admob": {
       "defaultValue": {
-        "value": "ca-app-pub-3940256099942544/9214589741"
+        "value": ""
       },
       "valueType": "STRING",
       "conditionalValues": {
-        "admob_ios_test": {
-          "value": "ca-app-pub-3940256099942544/2435281174"
+        "admob_ios": {
+          "value": ""
         }
       }
     },
-    "ads_banner_id_admob": {
+    "ads_banner_id_max": {
+      "description": "Base compatibility only. Arrow does not integrate MAX or pass this ID to AdMob.",
       "defaultValue": {
-        "value": "ca-app-pub-3940256099942544/9214589741"
+        "value": ""
       },
-      "valueType": "STRING",
-      "conditionalValues": {
-        "admob_ios_test": {
-          "value": "ca-app-pub-3940256099942544/2435281174"
-        }
-      }
+      "valueType": "STRING"
     },
     "ads_banner_admob_type": {
       "description": "1 = Banner (320x50 dp), 2 = Large Banner (320x100 dp).",
@@ -191,71 +175,77 @@
       },
       "valueType": "NUMBER"
     },
-    "ads_reward_id": {
+    "ads_reward_id_admob": {
       "defaultValue": {
-        "value": "ca-app-pub-3940256099942544/5224354917"
+        "value": ""
       },
       "valueType": "STRING",
       "conditionalValues": {
-        "admob_ios_test": {
-          "value": "ca-app-pub-3940256099942544/1712485313"
+        "admob_ios": {
+          "value": ""
         }
       }
     },
-    "ads_reward_id_admob": {
+    "ads_reward_id_max": {
+      "description": "Base compatibility only. Arrow does not integrate MAX or pass this ID to AdMob.",
       "defaultValue": {
-        "value": "ca-app-pub-3940256099942544/5224354917"
+        "value": ""
       },
-      "valueType": "STRING",
-      "conditionalValues": {
-        "admob_ios_test": {
-          "value": "ca-app-pub-3940256099942544/1712485313"
-        }
-      }
+      "valueType": "STRING"
     },
     "ads_mrec_show": {
       "defaultValue": {
-        "value": "false"
+        "value": "true"
       },
       "valueType": "BOOLEAN"
     },
+    "ads_mrec_id_max": {
+      "description": "Base compatibility only. Arrow does not integrate MAX or pass this ID to AdMob.",
+      "defaultValue": {
+        "value": ""
+      },
+      "valueType": "STRING"
+    },
     "ads_mrec_id": {
       "defaultValue": {
-        "value": "ca-app-pub-3940256099942544/6300978111"
+        "value": ""
       },
       "valueType": "STRING",
       "conditionalValues": {
-        "admob_ios_test": {
-          "value": "ca-app-pub-3940256099942544/2934735716"
+        "admob_ios": {
+          "value": ""
         }
-      }
+      },
+      "description": "Arrow extension: AdMob Banner ad unit for MREC. Separate from ads_mrec_id_max."
     },
     "ads_native_show": {
       "defaultValue": {
         "value": "false"
       },
-      "valueType": "BOOLEAN"
+      "valueType": "BOOLEAN",
+      "description": "Arrow extension: enable the AdMob native placement."
     },
     "ads_native_id": {
       "defaultValue": {
-        "value": "ca-app-pub-3940256099942544/2247696110"
+        "value": ""
       },
       "valueType": "STRING",
       "conditionalValues": {
-        "admob_ios_test": {
-          "value": "ca-app-pub-3940256099942544/3986624511"
+        "admob_ios": {
+          "value": ""
         }
-      }
+      },
+      "description": "Arrow extension: AdMob native ad unit."
     },
     "ads_collapse_show": {
       "defaultValue": {
-        "value": "false"
+        "value": "true"
       },
       "valueType": "BOOLEAN"
     },
     "ads_collapse_duration": {
       "defaultValue": {
-        "value": "60"
+        "value": "0"
       },
       "valueType": "NUMBER"
     },
@@ -265,21 +255,21 @@
       },
       "valueType": "NUMBER"
     },
-    "ads_collapse_id": {
+    "ads_collapse_id_admob": {
       "defaultValue": {
-        "value": "ca-app-pub-3940256099942544/9214589741"
+        "value": ""
       },
       "valueType": "STRING",
       "conditionalValues": {
-        "admob_ios_test": {
-          "value": "ca-app-pub-3940256099942544/2435281174"
+        "admob_ios": {
+          "value": ""
         }
       }
     }
   },
   "conditions": [
     {
-      "name": "admob_ios_test",
+      "name": "admob_ios",
       "expression": "device.os == 'ios'"
     }
   ]

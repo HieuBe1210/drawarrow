@@ -98,10 +98,11 @@ namespace DrawArrow
                 }
             }
 
-            if (!popup && collapseTrigger && config.Flag("collapse_show") && gameplayStart >= 0 &&
+            if (!popup && collapseTrigger && config.Flag("collapse_show") && config.Count("banner_type") == 1 &&
+                gameplayStart >= 0 &&
                 Now - Mathf.Max(gameplayStart, lastCollapse) >= Mathf.Max(0, config.Count("collapse_duration")) &&
                 level >= Mathf.Max(1, config.Count("collapse_start_level")) &&
-                config.Text("collapse_id").Trim().Length > 0)
+                config.Unit("collapse").Length > 0)
             {
                 DestroyFooter();
                 footerRetry = 0;
@@ -115,7 +116,7 @@ namespace DrawArrow
                 return;
             }
 #endif
-            string id = footerIsCollapse ? config.Text("collapse_id").Trim() : ConfiguredBannerId;
+            string id = footerIsCollapse ? config.Unit("collapse") : ConfiguredBannerId;
             if (id.Length == 0) { DestroyFooter(); return; }
             EnsureSdk();
             if (!sdkReady || Now < footerRetry) return;
