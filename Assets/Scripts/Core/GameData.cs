@@ -54,6 +54,7 @@ namespace DrawArrow
         public float arrowVisualScale;
         public float[] packedFitBounds;
         public bool followDiagonalPaths, keepBoardOrientation;
+        public bool IsRescue => category == "rescue";
         public bool PreserveBoardOrientation => keepBoardOrientation || category == "shape";
         public ArrowData[] arrows; public TurnData[] turns; public PortalData[] portals;
         public PairData[] pairs; public PointData[] nodes; public EdgeData[] edges; public int[] solution;

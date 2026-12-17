@@ -1050,7 +1050,7 @@ namespace DrawArrow
             bool showMechanicTutorial = showFreezeTutorial || showKeyTutorial;
             bool showKeyLockGuide = Arrows != null && Arrows.HasKeyLocks && Mode == GameMode.Classic &&
                 levelNumber == CircuitLevels.FirstKeyLockLevel;
-            bool showInstructions = moreGame || showClassicGuidance || showKeyLockGuide;
+            bool showInstructions = Level.IsRescue || moreGame || showClassicGuidance || showKeyLockGuide;
             bool showZoomControls = showClassicGuidance && Arrows != null;
             bool showModeStatus = Modes.IsTimed(Mode) || Schulte != null || Octa != null;
             GUI.BeginGroup(new Rect(0,gameViewport.yMin,Width,340));
@@ -1147,6 +1147,12 @@ namespace DrawArrow
             else if (showKeyTutorial)
             {
                 if (TeachingKeyLock) DrawKeyLockTutorial(boardRect);
+            }
+            else if (Level.IsRescue)
+            {
+                if (elapsed < 3f)
+                    Ink.TextAt(instructionRect, "Clear every arrow to rescue the kitten!",
+                        32, Ink.WithAlpha(FG, Mathf.InverseLerp(3f, 2.6f, elapsed)), TextAnchor.MiddleCenter, true);
             }
             else if (showKeyLockGuide)
                 Ink.TextAt(instructionRect, "Send a key out to open every lock with the same number.",

@@ -136,6 +136,7 @@ namespace DrawArrow
                     cachedProjectionRotation = rotateArrowBoard;
                 }
                 DrawClearedArrowDots(r, boardOrigin);
+                if (Level.IsRescue) DrawRescue();
                 if (Arrows.SwitchGates != null) DrawArrowSwitchGates();
                 if (Arrows.Chameleon != null) DrawChameleonGates();
                 keyLockMarkers.Clear();
@@ -682,6 +683,51 @@ namespace DrawArrow
         const float IceBreakDuration = .42f;
         const float KeyUnlockDuration = .48f;
 
+        static readonly Color[] RescueLight = {
+            Ink.Hex("008BA5"), Ink.Hex("DB4881"), Ink.Hex("3476E0"),
+            Ink.Hex("E38312"), Ink.Hex("299755"), Ink.Hex("8753CE")
+        };
+        static readonly Color[] RescueDark = {
+            Ink.Hex("26DBEB"), Ink.Hex("FF65AE"), Ink.Hex("62AEFF"),
+            Ink.Hex("FFCB41"), Ink.Hex("81DF55"), Ink.Hex("C795FF")
+        };
+        Texture2D rescueLocked, rescueBars, rescueFree;
+
+        void DrawRescue()
+        {
+            if (!rescueLocked)
+            {
+                rescueLocked = Resources.Load<Texture2D>("Rescue/Locked");
+                rescueBars = Resources.Load<Texture2D>("Rescue/Bars");
+                rescueFree = Resources.Load<Texture2D>("Rescue/Free");
+            }
+            float size = boardCell * Arrows.CageSize;
+            var rect = new Rect(projectedCenter - Vector2.one * (size * .5f), Vector2.one * size);
+            float t = !Arrows.CageUnlocked || victoryPhase == VictoryPhase.Flight ? 0 :
+                victoryPhase == VictoryPhase.Rescue ? rescueElapsed : 2;
+            float lift = Mathf.SmoothStep(0, 1, (t - .32f) / .48f);
+            float freed = Mathf.SmoothStep(0, 1, (t - .52f) / .28f);
+            var tint = GUI.color;
+            if (freed < 1)
+            {
+                GUI.color = Ink.WithAlpha(tint, tint.a * (1 - freed));
+                GUI.DrawTexture(rect, rescueLocked);
+                var door = rect;
+                door.y -= lift * size;
+                GUI.color = Ink.WithAlpha(tint, tint.a * (1 - lift));
+                GUI.DrawTexture(door, rescueBars);
+            }
+            if (freed > 0)
+            {
+                float jump = Mathf.Sin(Mathf.PI * Mathf.Clamp01((t - .56f) / .65f));
+                rect.size *= 1 + .25f * freed;
+                rect.center = projectedCenter - Vector2.up * (size * .24f * jump);
+                GUI.color = Ink.WithAlpha(tint, tint.a * freed);
+                GUI.DrawTexture(rect, rescueFree);
+            }
+            GUI.color = tint;
+        }
+
         Color ArrowColor(int i)
         {
             if (Arrows.IsKeyArrow(i) || Arrows.IsLocked(i)) return KeyGroupColor(i);
@@ -700,6 +746,11 @@ namespace DrawArrow
             if(Mode==GameMode.CatEscape||Mode==GameMode.Zoo)return Color.Lerp(Ink.Palette[i%7],Ink.Hex("101D35"),.12f);
             if(Mode==GameMode.Countdown&&i==UrgentArrow())return Ink.Red;
             if(Arrows.Cube)return Ink.Palette[Mathf.Abs(Level.arrows[i].points[0]%6)%7];
+            if (Level.IsRescue)
+            {
+                var inks = CircuitStyle.Theme == 2 ? RescueDark : RescueLight;
+                return inks[Level.arrows[i].color % inks.Length];
+            }
             int rgb = Level.arrows[i].inkRgb;
             if (Level.category == "shape" && rgb != 0)
                 return CircuitStyle.ShapeArrowInk(rgb, CircuitStyle.Theme);

@@ -29,7 +29,10 @@ namespace DrawArrow
         const float HeartBreakDuration = .44f;
         readonly float[] heartBreakStarted = { float.NegativeInfinity, float.NegativeInfinity, float.NegativeInfinity };
         float HeartBreakProgress(int index) => Mathf.Clamp01((Time.unscaledTime - heartBreakStarted[index]) / HeartBreakDuration);
-        enum VictoryPhase { None, Flight, Confetti, CupRank }
+        enum VictoryPhase { None, Flight, Rescue, Confetti, CupRank }
+        float rescueElapsed;
+        Vector2 rescuePan;
+        float rescueZoom;
         const float VictoryConfettiDuration = 1.5f;
         VictoryPhase victoryPhase;
         int victoryFinalArrow = -1;
@@ -516,7 +519,25 @@ namespace DrawArrow
 
         void UpdateVictory(float delta)
         {
-            if (victoryPhase == VictoryPhase.Flight && flying.Count == 0) BeginVictoryConfetti();
+            if (victoryPhase == VictoryPhase.Flight && flying.Count == 0)
+            {
+                if (!Arrows.CageUnlocked) { BeginVictoryConfetti(); return; }
+                rescueElapsed = 0;
+                rescuePan = pan;
+                rescueZoom = zoom;
+                CancelArrowPress();
+                victoryPhase = VictoryPhase.Rescue;
+            }
+            else if (victoryPhase == VictoryPhase.Rescue)
+            {
+                float before = rescueElapsed;
+                rescueElapsed += delta;
+                float focus = Mathf.SmoothStep(0, 1, rescueElapsed / .32f);
+                pan = Vector2.Lerp(rescuePan, Vector2.zero, focus);
+                zoom = Mathf.Lerp(rescueZoom, 1f, focus);
+                if (before < .32f && rescueElapsed >= .32f) Play("key_unlock", .7f);
+                if (rescueElapsed >= 1.65f) BeginVictoryConfetti();
+            }
             else if (victoryPhase == VictoryPhase.Confetti)
             {
                 victoryConfettiElapsed += delta;

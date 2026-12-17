@@ -35,6 +35,14 @@ namespace DrawArrow
         readonly int[] initialIce;
         readonly Dictionary<int, int> collectedKeys = new Dictionary<int, int>();
         readonly HashSet<int> collectedKeyArrows = new HashSet<int>();
+        public int CageSize => Mathf.Min(Level.width, Level.height) / 3;
+        public bool CageUnlocked => Level.IsRescue && Remaining == 0;
+        // A centered odd-sized cage on an even board has edges on grid lines.
+        // Block paths touching those edges so the arrow stroke stays outside.
+        bool InsideCage(Vector3 point) =>
+            Level.IsRescue && Mathf.Abs(point.x - (Level.width - 1) * .5f) <= CageSize * .5f &&
+            Mathf.Abs(point.y - (Level.height - 1) * .5f) <= CageSize * .5f;
+
         public bool HasIce { get; }
         public bool HasKeyLocks { get; }
         public ArrowBoard(LevelData level, bool cube = false, bool fitInitialGaps = false,
@@ -115,7 +123,7 @@ namespace DrawArrow
             }
             var min=new Vector2(float.PositiveInfinity,float.PositiveInfinity);var max=new Vector2(float.NegativeInfinity,float.NegativeInfinity);
             foreach(var path in Paths)foreach(var p in path){min=Vector2.Min(min,new Vector2(p.x,p.y));max=Vector2.Max(max,new Vector2(p.x,p.y));}
-            if (SwitchGates != null || workshopDirections != null || Chameleon != null)
+            if (level.IsRescue || SwitchGates != null || workshopDirections != null || Chameleon != null)
             {
                 min = Vector2.zero;
                 max = new Vector2(level.width - 1, level.height - 1);
@@ -435,7 +443,7 @@ namespace DrawArrow
                 var p=pos+dir*step;
                 if(p.x<-.4f||p.y<-.4f||p.x>flatSize.x-.6f||p.y>flatSize.y-.6f)return true;
                 if(flatDirections!=null&&(p.x<ContentBounds.xMin||p.y<ContentBounds.yMin||p.x>ContentBounds.xMax||p.y>ContentBounds.yMax))return true;
-                if(Occupancy.TryGetValue(Key(p),out int other)&&other!=i) return false;
+                if(InsideCage(p) || (Occupancy.TryGetValue(Key(p),out int other)&&other!=i)) return false;
             }
             return true;
         }
@@ -455,7 +463,7 @@ namespace DrawArrow
                 var point=head+direction*step;
                 if(point.x<-.4f||point.y<-.4f||point.x>flatSize.x-.6f||point.y>flatSize.y-.6f)break;
                 if(flatDirections!=null&&(point.x<ContentBounds.xMin||point.y<ContentBounds.yMin||point.x>ContentBounds.xMax||point.y>ContentBounds.yMax))break;
-                if(Occupancy.TryGetValue(Key(point),out int other)&&other!=i)
+                if(InsideCage(point) || (Occupancy.TryGetValue(Key(point),out int other)&&other!=i))
                     return Mathf.Max(0,Mathf.Min(step*direction.magnitude, gateDistance)-.12f);
             }
             return float.IsPositiveInfinity(gateDistance) ? 0 : Mathf.Max(0, gateDistance - .35f);
