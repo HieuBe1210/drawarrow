@@ -113,6 +113,7 @@ namespace DrawArrow
                 if(args[i]=="--interaction-smoke-dir"&&i+1<args.Length)StartCoroutine(InteractionSmoke(args[i+1]));
 #endif
             }
+            AppAnalytics.Attach(gameObject);
         }
 
         static void ApplyFrameRateTarget()

@@ -26,6 +26,12 @@ namespace DrawArrow
         string restoreNoAdsMessage = "";
 #if UNITY_IOS
         const string PurchaseStoreId = AppleAppStore.Name;
+        const string ApplePurchaseConfirmationQueueKey = "analytics_apple_purchase_confirming";
+        const string ApplePurchaseLogQueueKey = "analytics_apple_purchase_pending";
+        const string ApplePurchaseLoggedKeyPrefix = "analytics_apple_purchase_logged_";
+        HashSet<string> noAdsAppleTransactionsToConfirm;
+        readonly HashSet<string> noAdsApplePurchaseLogsRunning = new HashSet<string>();
+        HashSet<string> noAdsApplePurchaseLogQueue;
 #else
         const string PurchaseStoreId = GooglePlay.Name;
 #endif
@@ -107,6 +113,9 @@ namespace DrawArrow
 
         void LoadNoAdsOffer()
         {
+#if UNITY_IOS && !UNITY_EDITOR
+            ResumeNoAdsApplePurchaseLogs();
+#endif
 #if (UNITY_ANDROID || UNITY_IOS) && !UNITY_EDITOR
             ConnectNoAdsStore();
 #else
@@ -235,6 +244,11 @@ namespace DrawArrow
             }
             foreach (var pending in orders.PendingOrders)
                 if (IsNoAdsOrder(pending)) noAdsStore.ConfirmPurchase(pending);
+#if UNITY_IOS
+            // Recover only purchases first observed as new before a previous app exit.
+            foreach (var confirmed in orders.ConfirmedOrders)
+                OnNoAdsPurchaseConfirmed(confirmed);
+#endif
 
             if (noAdsProduct.availableToPurchase)
                 noAdsPrice = noAdsProduct.metadata.localizedPriceString ?? "";
@@ -248,6 +262,17 @@ namespace DrawArrow
         void OnNoAdsPurchasePending(PendingOrder order)
         {
             if (!IsNoAdsOrder(order)) return;
+#if UNITY_IOS
+            // FetchPurchases/restore confirmations are deliberately not added here.
+            string transactionId = NoAdsAppleTransactionId(order);
+            if (!restoringNoAds && !string.IsNullOrEmpty(transactionId))
+            {
+                LoadNoAdsApplePurchaseTracking();
+                noAdsAppleTransactionsToConfirm.Add(transactionId);
+                // Persist before acknowledgement, which can outlive this process.
+                SaveNoAdsApplePurchaseTracking();
+            }
+#endif
             noAdsBuying = noAdsDeferred = false;
             GrantNoAdsBundle();
             noAdsStore.ConfirmPurchase(order);
@@ -272,8 +297,104 @@ namespace DrawArrow
         void OnNoAdsPurchaseConfirmed(Order order)
         {
             if (order is FailedOrder failure)
+            {
                 Debug.LogWarning("The store did not acknowledge the No Ads purchase: " + failure.FailureReason);
+                return;
+            }
+#if UNITY_IOS
+            if (!(order is ConfirmedOrder) || !IsNoAdsOrder(order)) return;
+            string transactionId = NoAdsAppleTransactionId(order);
+            if (string.IsNullOrEmpty(transactionId)) return;
+            LoadNoAdsApplePurchaseTracking();
+            if (!noAdsAppleTransactionsToConfirm.Remove(transactionId)) return;
+            if (PlayerPrefs.GetInt(ApplePurchaseLoggedKeyPrefix + transactionId) == 1)
+            {
+                SaveNoAdsApplePurchaseTracking();
+                return;
+            }
+            noAdsApplePurchaseLogQueue.Add(transactionId);
+            SaveNoAdsApplePurchaseTracking();
+            LogNoAdsApplePurchase(transactionId);
+#endif
         }
+
+#if UNITY_IOS
+        static string NoAdsAppleTransactionId(Order order)
+        {
+            // Firebase automatically handles StoreKit 1; only bridge StoreKit 2.
+            if (Purchasing.Utilities.StoreKitSelector.UseStoreKit1() || order?.Info?.Apple == null) return null;
+            return !string.IsNullOrEmpty(order.Info.TransactionID)
+                ? order.Info.TransactionID : order.Info.Apple.OriginalTransactionID;
+        }
+
+        void LoadNoAdsApplePurchaseTracking()
+        {
+            if (noAdsApplePurchaseLogQueue != null) return;
+            noAdsAppleTransactionsToConfirm = new HashSet<string>(
+                PlayerPrefs.GetString(ApplePurchaseConfirmationQueueKey, "")
+                    .Split(new[] { '\n' }, StringSplitOptions.RemoveEmptyEntries));
+            noAdsApplePurchaseLogQueue = new HashSet<string>(
+                PlayerPrefs.GetString(ApplePurchaseLogQueueKey, "")
+                    .Split(new[] { '\n' }, StringSplitOptions.RemoveEmptyEntries));
+        }
+
+        void SaveNoAdsApplePurchaseTracking()
+        {
+            PlayerPrefs.SetString(ApplePurchaseConfirmationQueueKey, string.Join("\n", noAdsAppleTransactionsToConfirm));
+            PlayerPrefs.SetString(ApplePurchaseLogQueueKey, string.Join("\n", noAdsApplePurchaseLogQueue));
+            PlayerPrefs.Save();
+        }
+
+        void ResumeNoAdsApplePurchaseLogs()
+        {
+            LoadNoAdsApplePurchaseTracking();
+            // Logging can complete synchronously and remove an entry, so iterate a snapshot.
+            foreach (string transactionId in noAdsApplePurchaseLogQueue.ToArray())
+                LogNoAdsApplePurchase(transactionId);
+        }
+
+        async void LogNoAdsApplePurchase(string transactionId)
+        {
+            if (!noAdsApplePurchaseLogsRunning.Add(transactionId)) return;
+            try
+            {
+                if (PlayerPrefs.GetInt(ApplePurchaseLoggedKeyPrefix + transactionId) == 1)
+                {
+                    noAdsApplePurchaseLogQueue.Remove(transactionId);
+                    SaveNoAdsApplePurchaseTracking();
+                    return;
+                }
+                while (!FirebaseConnection.Finished)
+                {
+                    if (!this) return;
+                    await System.Threading.Tasks.Task.Yield();
+                }
+                if (!FirebaseConnection.Available)
+                {
+                    Debug.LogWarning("Firebase is unavailable. Apple purchase tracking will retry on the next store load.");
+                    return;
+                }
+                // Firebase obtains the verified transaction's product, price and currency.
+                // Do not also emit a custom in_app_purchase event or convert its value.
+                await Firebase.Analytics.FirebaseAnalytics.LogAppleTransactionAsync(transactionId);
+                PlayerPrefs.SetInt(ApplePurchaseLoggedKeyPrefix + transactionId, 1);
+                noAdsApplePurchaseLogQueue.Remove(transactionId);
+                SaveNoAdsApplePurchaseTracking();
+            }
+            catch (OperationCanceledException)
+            {
+                Debug.LogWarning("Apple purchase tracking was canceled; it will retry on the next store load.");
+            }
+            catch (Exception error)
+            {
+                Debug.LogWarning("Apple purchase tracking failed; it will retry on the next store load: " + error.Message);
+            }
+            finally
+            {
+                noAdsApplePurchaseLogsRunning.Remove(transactionId);
+            }
+        }
+#endif
 
         void GrantNoAdsBundle()
         {
