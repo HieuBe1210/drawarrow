@@ -14,6 +14,7 @@ namespace DrawArrow
     public sealed partial class GameApp
     {
         const string StarRaceLeaderboardId = "star-race-weekly";
+        const string StreakLeaderboardId = "daily-win-streak";
         const int RankingLimit = 100;
         const int RankingFetchSize = 50;
         static readonly TimeSpan RankingRequestTimeout = TimeSpan.FromSeconds(12);
@@ -24,9 +25,11 @@ namespace DrawArrow
         bool rankingDragging;
         bool starRaceLoading;
         string starRaceError;
-        GameMode? rankingMode;
-        readonly Dictionary<string, (string period, int score, string name, int avatar)> rankingSubmissions =
-            new Dictionary<string, (string, int, string, int)>();
+        enum RankingCategory { Classic, Daily, Streak, ArrowSwitch, ArrowWorkshop, ArrowChameleon }
+        RankingCategory? rankingMode;
+        readonly Dictionary<string, int> streakDisplayRanks = new Dictionary<string, int>();
+        readonly Dictionary<string, (string period, double score, string name, int avatar)> rankingSubmissions =
+            new Dictionary<string, (string, double, string, int)>();
         static readonly GameMode?[] RankedModes =
         {
             null, GameMode.Classic, GameMode.Daily, GameMode.ArrowSwitch, GameMode.ArrowWorkshop, GameMode.ArrowChameleon
@@ -37,6 +40,9 @@ namespace DrawArrow
         {
             public string name;
             public int avatar;
+            public int streakDays;
+            public string lastWinDate;
+            public long streakReachedAtUtcTicks;
         }
 
         void OpenStarRace()
@@ -49,17 +55,18 @@ namespace DrawArrow
             OpenRankings(null);
         }
 
-        void OpenRankings(GameMode? mode)
+        void OpenRankings(RankingCategory? mode)
         {
             Play("rank_open", .4f);
             cupRewardsOpen = false;
             starRaceOpen = true;
-            SelectRanking(Array.IndexOf(RankedModes, mode) >= 0 ? mode : GameMode.Classic);
+            SelectRanking(mode);
         }
 
-        void SelectRanking(GameMode? mode)
+        void SelectRanking(RankingCategory? mode)
         {
             rankingMode = mode;
+            streakDisplayRanks.Clear();
             starRacePlayerEntry = null;
             starRaceEntries = Array.Empty<LeaderboardEntry>();
             rankingScroll = Vector2.zero;
@@ -67,21 +74,42 @@ namespace DrawArrow
             _ = RefreshStarRaceAsync();
         }
 
-        static string RankingId(GameMode? mode) => mode switch
+        static RankingCategory RankingForMode(GameMode mode) => mode switch
         {
-            null => StarRaceLeaderboardId,
-            GameMode.Classic => "classic-all-time",
-            GameMode.Daily => "daily-fastest",
-            GameMode.ArrowSwitch => "arrow-switch-all-time",
-            GameMode.ArrowWorkshop => "arrow-workshop-all-time",
-            GameMode.ArrowChameleon => "arrow-chameleon-all-time",
+            GameMode.Classic => RankingCategory.Classic,
+            GameMode.Daily => RankingCategory.Daily,
+            GameMode.ArrowSwitch => RankingCategory.ArrowSwitch,
+            GameMode.ArrowWorkshop => RankingCategory.ArrowWorkshop,
+            GameMode.ArrowChameleon => RankingCategory.ArrowChameleon,
             _ => throw new ArgumentOutOfRangeException(nameof(mode))
         };
 
-        static string RankingPeriod(GameMode? mode, DateTime utc) => mode switch
+        static GameMode RankingGameMode(RankingCategory category) => category switch
+        {
+            RankingCategory.Classic => GameMode.Classic,
+            RankingCategory.Daily => GameMode.Daily,
+            RankingCategory.ArrowSwitch => GameMode.ArrowSwitch,
+            RankingCategory.ArrowWorkshop => GameMode.ArrowWorkshop,
+            RankingCategory.ArrowChameleon => GameMode.ArrowChameleon,
+            _ => throw new ArgumentOutOfRangeException(nameof(category))
+        };
+
+        static string RankingId(RankingCategory? mode) => mode switch
+        {
+            null => StarRaceLeaderboardId,
+            RankingCategory.Classic => "classic-all-time",
+            RankingCategory.Daily => "daily-fastest",
+            RankingCategory.Streak => StreakLeaderboardId,
+            RankingCategory.ArrowSwitch => "arrow-switch-all-time",
+            RankingCategory.ArrowWorkshop => "arrow-workshop-all-time",
+            RankingCategory.ArrowChameleon => "arrow-chameleon-all-time",
+            _ => throw new ArgumentOutOfRangeException(nameof(mode))
+        };
+
+        static string RankingPeriod(RankingCategory? mode, DateTime utc) => mode switch
         {
             null => StarRace.WeekKey(utc),
-            GameMode.Daily => utc.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+            RankingCategory.Daily or RankingCategory.Streak => utc.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
             _ => ""
         };
 
@@ -102,22 +130,34 @@ namespace DrawArrow
                 Progress.rankedLevels[(int)Mode] = Mathf.Max(Progress.rankedLevels[(int)Mode], LevelIndex + 1);
         }
 
-        int RankingScore(GameMode? mode, string period) => mode switch
+        double RankingScore(RankingCategory? mode, string period) => mode switch
         {
             null => CurrentStarRaceStars(period),
-            GameMode.Daily => Progress.rankedDailyDate == period ? Progress.rankedDailyMilliseconds : 0,
-            GameMode value => Progress.rankedLevels[(int)value]
+            RankingCategory.Daily => Progress.rankedDailyDate == period ? Progress.rankedDailyMilliseconds : 0,
+            RankingCategory.Streak => CurrentStreakScore(),
+            RankingCategory value => Progress.rankedLevels[(int)RankingGameMode(value)]
         };
+
+        double CurrentStreakScore()
+        {
+            var utc = DateTime.UtcNow;
+            DailyWin.Ensure(Progress, utc);
+            var streak = Progress.dailyWin;
+            return DailyWinRanking.IsCurrent(streak.streakDays, streak.lastWinDate, streak.streakReachedAtUtcTicks, utc)
+                ? DailyWinRanking.Score(streak.streakDays, streak.streakReachedAtUtcTicks) : 0;
+        }
 
         async Task SyncRankedWinAsync(GameMode mode, bool syncWeekly = true)
         {
             if (string.IsNullOrEmpty(Application.cloudProjectId) || Array.IndexOf(RankedModes, (GameMode?)mode) < 0) return;
-            await SyncRankingAsync(mode);
+            await SyncRankingAsync(RankingForMode(mode));
+            if (this && (mode == GameMode.Classic || mode == GameMode.Daily))
+                await SyncRankingAsync(RankingCategory.Streak);
             if (this && syncWeekly && mode == GameMode.Classic && FeatureUnlocks.StarRaceUnlocked(Progress))
                 await SyncRankingAsync(null);
         }
 
-        async Task SyncRankingAsync(GameMode? mode)
+        async Task SyncRankingAsync(RankingCategory? mode)
         {
             using var timeout = new CancellationTokenSource(RankingRequestTimeout);
             bool entered = false;
@@ -166,13 +206,22 @@ namespace DrawArrow
                 await AwaitRankingRequest(AuthenticationService.Instance.SignInAnonymouslyAsync(), cancellation);
         }
 
-        async Task SubmitRankingScoreAsync(GameMode? mode, CancellationToken cancellation)
+        async Task SubmitRankingScoreAsync(RankingCategory? mode, CancellationToken cancellation)
         {
             string period = RankingPeriod(mode, DateTime.UtcNow);
-            int score = RankingScore(mode, period);
-            if (score <= 0) return;
-            string name = NormalizeProfileName(Progress.playerName);
-            int avatar = Progress.avatarIndex;
+            double score = RankingScore(mode, period);
+            if (score <= 0 && mode != RankingCategory.Streak) return;
+            if (mode == RankingCategory.Streak && score <= 0 && Progress.dailyWin.bestStreak <= 0) return;
+            var profile = new StarRaceProfile { name = NormalizeProfileName(Progress.playerName), avatar = Progress.avatarIndex };
+            if (mode == RankingCategory.Streak)
+            {
+                profile.streakDays = DailyWinRanking.Days(score);
+                profile.lastWinDate = Progress.dailyWin.lastWinDate;
+                profile.streakReachedAtUtcTicks = Progress.dailyWin.streakReachedAtUtcTicks;
+                SaveStore.Save(Progress); // Persist migrated achievement times before uploading.
+            }
+            string name = profile.name;
+            int avatar = profile.avatar;
             await ConnectStarRaceAsync(cancellation);
             if (!this || period != RankingPeriod(mode, DateTime.UtcNow)) return;
             string id = RankingId(mode);
@@ -181,30 +230,35 @@ namespace DrawArrow
             if (rankingSubmissions.TryGetValue(key, out var submitted) && snapshot == submitted) return;
             cancellation.ThrowIfCancellationRequested();
             await AwaitRankingRequest(LeaderboardsService.Instance.AddPlayerScoreAsync(id, score,
-                new AddPlayerScoreOptions { Metadata = new StarRaceProfile { name = name, avatar = avatar } }), cancellation);
+                new AddPlayerScoreOptions { Metadata = profile }), cancellation);
             rankingSubmissions[key] = snapshot;
         }
 
         async Task RefreshStarRaceAsync()
         {
-            if (rankingMode == null) { RefreshLocalCup(); return; }
             if (starRaceLoading) return;
             starRaceLoading = true;
             starRaceError = null;
+            starRacePlayerEntry = null;
+            streakDisplayRanks.Clear();
+            starRaceEntries = Array.Empty<LeaderboardEntry>();
             var mode = rankingMode;
+            string period = RankingPeriod(mode, DateTime.UtcNow);
+            bool CurrentRequest() => this && rankingMode == mode && period == RankingPeriod(mode, DateTime.UtcNow);
             using var timeout = new CancellationTokenSource(RankingRequestTimeout);
             bool entered = false;
             try
             {
                 await starRaceRequests.WaitAsync(timeout.Token);
                 entered = true;
-                if (!this) return;
+                if (!CurrentRequest()) return;
                 if (string.IsNullOrEmpty(Application.cloudProjectId))
                 {
                     starRaceError = "Online rankings are not configured yet.";
                     return;
                 }
                 await ConnectStarRaceAsync(timeout.Token);
+                if (!CurrentRequest()) return;
                 string id = RankingId(mode);
                 try
                 {
@@ -214,12 +268,14 @@ namespace DrawArrow
                 {
                     Debug.LogWarning("Ranking score not synced: " + error.Message);
                 }
+                if (!CurrentRequest()) return;
 
                 try
                 {
                     timeout.Token.ThrowIfCancellationRequested();
-                    var playerEntry = await AwaitRankingRequest(LeaderboardsService.Instance.GetPlayerScoreAsync(id), timeout.Token);
-                    if (!this || rankingMode != mode) return;
+                    var playerEntry = await AwaitRankingRequest(LeaderboardsService.Instance.GetPlayerScoreAsync(id,
+                        new GetPlayerScoreOptions { IncludeMetadata = mode == RankingCategory.Streak }), timeout.Token);
+                    if (!CurrentRequest()) return;
                     starRacePlayerEntry = playerEntry;
                 }
                 catch (LeaderboardsException error) when (error.Reason == LeaderboardsExceptionReason.EntryNotFound ||
@@ -231,37 +287,62 @@ namespace DrawArrow
                 {
                     Debug.LogWarning("Could not load player rank: " + error.Message);
                 }
-                if (!this || rankingMode != mode) return;
+                if (!CurrentRequest()) return;
 
                 var entries = new List<LeaderboardEntry>(RankingLimit);
-                while (entries.Count < RankingLimit)
+                int offset = 0;
+                var seen = new HashSet<string>();
+                var utc = DateTime.UtcNow;
+                while (true)
                 {
                     timeout.Token.ThrowIfCancellationRequested();
                     var page = await AwaitRankingRequest(LeaderboardsService.Instance.GetScoresAsync(id,
-                        new GetScoresOptions { Offset = entries.Count, Limit = RankingFetchSize, IncludeMetadata = true }), timeout.Token);
-                    if (!this || rankingMode != mode) return;
-                    entries.AddRange(page.Results);
-                    if (page.Results.Count < RankingFetchSize || entries.Count >= page.Total) break;
+                        new GetScoresOptions { Offset = offset, Limit = RankingFetchSize, IncludeMetadata = true }), timeout.Token);
+                    if (!CurrentRequest()) return;
+                    foreach (var entry in page.Results)
+                        if (seen.Add(entry.PlayerId) && (mode != RankingCategory.Streak || IsCurrentStreakEntry(entry, utc)))
+                            entries.Add(entry);
+                    offset += page.Results.Count;
+                    if (page.Results.Count < RankingFetchSize || offset >= page.Total) break;
+                    if (mode == RankingCategory.Streak && page.Results[page.Results.Count - 1].Score <= 0) break;
+                    if (entries.Count >= RankingLimit)
+                    {
+                        if (mode != RankingCategory.Streak) break;
+                        entries.Sort(CompareStreakEntries);
+                        // Include the entire boundary tie, even across page 100, before
+                        // ordering by exact achievement time. Expired players consume no slots.
+                        if (page.Results[page.Results.Count - 1].Score < entries[RankingLimit - 1].Score) break;
+                    }
                 }
-                if (!this || rankingMode != mode) return;
+                if (!CurrentRequest()) return;
+                if (mode == RankingCategory.Streak)
+                {
+                    entries.Sort(CompareStreakEntries);
+                    if (entries.Count > RankingLimit) entries.RemoveRange(RankingLimit, entries.Count - RankingLimit);
+                    for (int i = 0; i < entries.Count; i++) streakDisplayRanks[entries[i].PlayerId] = i + 1;
+                    if (starRacePlayerEntry != null && !IsCurrentStreakEntry(starRacePlayerEntry, utc)) starRacePlayerEntry = null;
+                }
                 starRaceEntries = entries;
                 if (starRacePlayerEntry == null)
                 {
                     string playerId = AuthenticationService.Instance.PlayerId;
                     starRacePlayerEntry = entries.Find(entry => entry.PlayerId == playerId);
                 }
-                if (mode == GameMode.Classic) AddCupBotsToClassicRanking();
             }
             catch (OperationCanceledException) when (timeout.IsCancellationRequested)
             {
-                if (this && rankingMode == mode)
+                if (CurrentRequest())
+                {
                     starRaceError = "Connection timed out. Tap Refresh to try again.";
+                    if (mode == RankingCategory.Streak) starRacePlayerEntry = null;
+                }
             }
             catch (Exception error)
             {
-                if (this && rankingMode == mode)
+                if (CurrentRequest())
                 {
                     starRaceError = "Could not load rankings. Tap Refresh to try again.";
+                    if (mode == RankingCategory.Streak) starRacePlayerEntry = null;
                     Debug.LogWarning("Star Race rankings: " + error.Message);
                 }
             }
@@ -270,8 +351,34 @@ namespace DrawArrow
                 timeout.Cancel();
                 starRaceLoading = false;
                 if (entered) starRaceRequests.Release();
-                if (this && starRaceOpen && rankingMode != mode) _ = RefreshStarRaceAsync();
+                if (this && starRaceOpen && !CurrentRequest()) _ = RefreshStarRaceAsync();
             }
         }
+
+        static StarRaceProfile RankingProfile(LeaderboardEntry entry)
+        {
+            if (string.IsNullOrEmpty(entry?.Metadata)) return null;
+            try { return JsonUtility.FromJson<StarRaceProfile>(entry.Metadata); }
+            catch (ArgumentException) { return null; }
+        }
+
+        static bool IsCurrentStreakEntry(LeaderboardEntry entry, DateTime utc)
+        {
+            var profile = RankingProfile(entry);
+            return profile != null && DailyWinRanking.Days(entry.Score) == profile.streakDays &&
+                DailyWinRanking.IsCurrent(profile.streakDays, profile.lastWinDate, profile.streakReachedAtUtcTicks, utc);
+        }
+
+        static int CompareStreakEntries(LeaderboardEntry a, LeaderboardEntry b)
+        {
+            int order = b.Score.CompareTo(a.Score);
+            if (order != 0) return order;
+            order = RankingProfile(a).streakReachedAtUtcTicks.CompareTo(RankingProfile(b).streakReachedAtUtcTicks);
+            return order != 0 ? order : string.CompareOrdinal(a.PlayerId, b.PlayerId);
+        }
+
+        int RankingPosition(LeaderboardEntry entry) => rankingMode == RankingCategory.Streak
+            ? streakDisplayRanks.TryGetValue(entry.PlayerId, out int rank) ? rank : 0
+            : entry.Rank + 1;
     }
 }

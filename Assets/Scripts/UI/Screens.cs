@@ -8,9 +8,9 @@ namespace DrawArrow
         const float HardLevelPopupHeight = 246;
         const float HomeContentBottom = Height * .875f;
         const float GameBannerReserve = .125f;
-        const float HomeLevelRowTop = 1192;
+        const float HomeLevelRowTop = 1260;
         const float HomePlayPanelHeight = 198;
-        const float HomePlayPanelTop = HomeLevelRowTop + 132;
+        const float HomePlayPanelTop = 1396;
         const float GameHeaderButtonTop = 58;
         const float HeaderControlScale = 1.1f;
         const float HeaderButtonBaseSize = 94;
@@ -18,6 +18,8 @@ namespace DrawArrow
         const float ScreenTransitionDuration = .26f;
         enum Overlay { None, Profile, NoAds, MoreGames, Rankings, DailyChallenge, DailyWin, TestTools, Help, Pause, Loss, Win, Unlock, RateUs, HardLevel, CupRank }
         Overlay displayedOverlay;
+        int displayedOverlayView;
+        bool overlayEntering;
         float overlayStartedAt;
         float overlayShadeOpacity = 1;
         Matrix4x4 overlayBaseMatrix;
@@ -38,7 +40,6 @@ namespace DrawArrow
         bool featureTracking, featureDragging;
         (GameMode mode, int level)? pendingMoreGame;
         float moreGameLaunchAt;
-        bool skipMoreGameEntrySlide;
         Vector2 moreGamesScroll, moreGamesPress;
         bool moreGamesTracking;
         static readonly GameMode[] MoreGameModes = Array.FindAll((GameMode[])Enum.GetValues(typeof(GameMode)),
@@ -77,7 +78,6 @@ namespace DrawArrow
                 ads.DrawEditorAds();
                 return;
             }
-            float transition = GetScreenTransitionProgress();
             if (GetActiveOverlay() == Overlay.None) displayedOverlay = Overlay.None;
             GUI.matrix=Matrix4x4.identity;Ink.Rect(new Rect(0,0,Screen.width,Screen.height),CircuitStyle.Background);
             if (ads && !CaptureHudHidden) ads.DrawNativeFrame();
@@ -88,6 +88,7 @@ namespace DrawArrow
                 ads.DrawEditorAds();
                 return;
             }
+            float transition = GetScreenTransitionProgress();
             var usable = AdsSafeArea(page == Page.Game);
             scale=Mathf.Min(usable.width/Width,usable.height/Height);
             screenOffset=new Vector2(usable.x+(usable.width-Width*scale)*.5f,Screen.height-usable.yMax+(usable.height-Height*scale)*.5f);
@@ -173,21 +174,47 @@ namespace DrawArrow
         void DrawAnimatedOverlay(Overlay overlay, Action draw)
         {
             float now = Time.unscaledTime;
-            if (displayedOverlay != overlay)
+            int view = OverlayView(overlay);
+            if (displayedOverlay != overlay || displayedOverlayView != view)
             {
+                overlayEntering = displayedOverlay != overlay;
                 displayedOverlay = overlay;
+                displayedOverlayView = view;
                 overlayStartedAt = now;
                 Ink.CancelButtonAnimation();
             }
             bool fromTop = overlay == Overlay.HardLevel;
             float duration = fromTop ? .43f : ScreenTransitionDuration;
             float progress = Mathf.Clamp01((now - overlayStartedAt) / duration);
+            DrawOverlayEntry(draw, progress, fromTop, overlayEntering);
+        }
+
+        // Only navigation changes the view key; score refreshes and selections
+        // within a view must not restart its entrance animation.
+        int OverlayView(Overlay overlay) => overlay switch
+        {
+            Overlay.Rankings => rankingMode.HasValue ? (int)rankingMode.Value + 1 : cupRewardsOpen ? -1 : 0,
+            Overlay.DailyChallenge => dailyCollectionOpen ? -dailyCollectionYear
+                : dailyCalendarMonth.Year * 12 + dailyCalendarMonth.Month,
+            _ => 0
+        };
+
+        void DrawOverlayEntry(Action draw, float progress, bool fromTop = false, bool fadeShade = true,
+            Vector2? pivot = null)
+        {
             float remaining = 1 - progress;
             var matrix = GUI.matrix;
+            var previousBase = overlayBaseMatrix;
+            float previousShade = overlayShadeOpacity;
             overlayBaseMatrix = matrix;
-            overlayShadeOpacity = 1 - remaining * remaining;
-            float offset = fromTop ? -(gameViewport.height + HardLevelPopupHeight) * .5f : 44;
-            GUI.matrix = matrix * Matrix4x4.Translate(Vector3.up * (offset * remaining * remaining * remaining));
+            overlayShadeOpacity = fadeShade ? 1 - remaining * remaining : 1;
+            float easedRemaining = remaining * remaining * remaining;
+            float offset = fromTop ? -(gameViewport.height + HardLevelPopupHeight) * .5f : 28;
+            var center = pivot ?? (page == Page.Game ? gameViewport.center : new Vector2(Width * .5f, Height * .5f));
+            float zoom = fromTop ? 1 : 1 - .018f * easedRemaining;
+            GUI.matrix = matrix * Matrix4x4.Translate(Vector3.up * (offset * easedRemaining)) *
+                Matrix4x4.Translate(center) * Matrix4x4.Scale(new Vector3(zoom, zoom, 1)) *
+                Matrix4x4.Translate(-center);
             if (progress < 1)
             {
                 var input = Event.current;
@@ -197,7 +224,8 @@ namespace DrawArrow
             finally
             {
                 GUI.matrix = matrix;
-                overlayShadeOpacity = 1;
+                overlayBaseMatrix = previousBase;
+                overlayShadeOpacity = previousShade;
             }
         }
 
@@ -227,23 +255,22 @@ namespace DrawArrow
         {
             float now = Time.unscaledTime;
             bool newGame = page == Page.Game && gameScreenVersion != displayedGameVersion;
-            if (hasDisplayedPage && (displayedPage != page || newGame))
+            if (!hasDisplayedPage || displayedPage != page || newGame)
             {
-                screenTransitionStart = skipMoreGameEntrySlide && newGame ? float.NegativeInfinity : now;
-                skipMoreGameEntrySlide = false;
-                screenTransitionOffset = page == Page.Game ? new Vector2(0, 44)
-                    : page == Page.Home ? new Vector2(-54, 0) : new Vector2(54, 0);
+                screenTransitionStart = now;
+                screenTransitionOffset = !hasDisplayedPage || page == Page.Game ? new Vector2(0, 32)
+                    : page == Page.Home ? new Vector2(-36, 0) : new Vector2(36, 0);
                 Ink.CancelButtonAnimation();
             }
             displayedPage = page;
             displayedGameVersion = gameScreenVersion;
             hasDisplayedPage = true;
-            return Mathf.Clamp01((now - screenTransitionStart) / ScreenTransitionDuration);
+            return CaptureHudHidden ? 1 : Mathf.Clamp01((now - screenTransitionStart) / ScreenTransitionDuration);
         }
         void DrawHome()
         {
             const float featureGap = 24;
-            const float featureTop = 468;
+            const float featureTop = 428;
             const float featureHeight = 570;
             const float featureLeft = 56;
             const float panelWidth = Width - featureLeft * 2;
@@ -262,22 +289,22 @@ namespace DrawArrow
                 OpenHomeProfile();
             string playerName = string.IsNullOrWhiteSpace(Progress.playerName) ? "Player" : Progress.playerName;
             var rank = new Rect(916 - settingsSize, settingsTop, settingsSize, settingsSize);
-            if (DrawRankIcon(rank)) OpenRankings(GameMode.Classic);
+            if (DrawRankIcon(rank)) OpenRankings(RankingCategory.Classic);
             DrawNoAdsStoreIcon(new Rect(settingsX, settingsTop + settingsSize + 18, settingsSize, settingsSize));
             Ink.TextAt(new Rect(avatar.xMax + 22, avatar.y, rank.xMin - avatar.xMax - 44, avatar.height),
                 playerName, 34, FG, TextAnchor.MiddleLeft, true);
 
             const int titleSize = 93;
-            Ink.TextAt(new Rect(featureLeft + 26, 252, panelWidth - 26, 112),
+            Ink.TextAt(new Rect(featureLeft + 26, 220, panelWidth - 26, 112),
                 $"Arrow <color=#{ColorUtility.ToHtmlStringRGB(accent)}>Tidy</color>", titleSize,
                 FG, TextAnchor.MiddleLeft, true);
-            var line = new Vector2(featureLeft + 28, 398);
+            var line = new Vector2(featureLeft + 28, 366);
             Ink.Line(line, line + Vector2.right * 310, 9, accent);
             CircuitStyle.ArrowHead(line + Vector2.right * 310, Vector2.right, 25, 9, accent);
 
             DrawHomeFeatureCards(new Rect(featureLeft, featureTop, panelWidth, featureHeight), featureWidth, featureGap);
 
-            DrawDailyWinEntry(new Rect(featureLeft, 1060, panelWidth, 104));
+            DrawDailyWinEntry(new Rect(featureLeft, featureTop + featureHeight + 74, panelWidth, 104));
 
             const float levelRowY = HomeLevelRowTop;
             DrawHomeRouteIcon(new Rect(featureLeft, levelRowY, 94, 88), accent);
@@ -454,12 +481,24 @@ namespace DrawArrow
 
         const float LeaderboardTabTop = 578;
         const float LeaderboardTabHeight = 92;
-        static readonly GameMode[] LeaderboardTabs = { GameMode.Classic, GameMode.Daily };
+        static readonly RankingCategory[] LeaderboardTabs = { RankingCategory.Classic, RankingCategory.Daily, RankingCategory.Streak };
+        long streakDisplayDay = -1;
 
         void DrawStarRace()
         {
-            if (rankingMode == null && cupDisplayHour != DateTime.UtcNow.Ticks / TimeSpan.TicksPerHour) RefreshLocalCup();
             var utc = DateTime.UtcNow;
+            long hour = utc.Ticks / TimeSpan.TicksPerHour;
+            long day = utc.Date.Ticks;
+            if (rankingMode == RankingCategory.Streak && streakDisplayDay != day)
+            {
+                streakDisplayDay = day;
+                _ = RefreshStarRaceAsync();
+            }
+            if (rankingMode == null && cupDisplayHour != hour)
+            {
+                cupDisplayHour = hour;
+                _ = RefreshStarRaceAsync();
+            }
             var remaining = StarRace.WeekStart(utc).AddDays(7) - utc;
             string week = StarRace.WeekKey(utc);
             int stars = CurrentStarRaceStars(week);
@@ -490,13 +529,14 @@ namespace DrawArrow
             string subtitle = rankingMode switch
             {
                 null => $"{stars} stars this week · {remaining.Days}d {remaining.Hours}h left",
-                GameMode.Daily => $"Daily Challenge · {utc:MMM dd} UTC",
-                GameMode mode => $"{Modes.Name(mode)} · All time"
+                RankingCategory.Daily => $"Daily Challenge · {utc:MMM dd} UTC",
+                RankingCategory.Streak => "Daily Win · Earlier achievement wins ties",
+                RankingCategory mode => $"{Modes.Name(RankingGameMode(mode))} · All time"
             };
             Ink.TextAt(new Rect(150, 508 + topOffset, 780, 56), subtitle,
                 31, Color.white, TextAnchor.MiddleCenter, true);
             if (rankingMode.HasValue) DrawRankingTabs(topOffset);
-            else Ink.TextAt(new Rect(148, 578 + topOffset, 784, 92), "Mon–Sun (UTC) · Weekly rewards arrive on your next login.",
+            else Ink.TextAt(new Rect(148, 578 + topOffset, 784, 92), "Mon–Sun (UTC) · Connect next week to collect ranking rewards.",
                 29, FG, TextAnchor.MiddleCenter);
             float width = 236;
             for (int i = 0; rankingMode == null && i < StarRace.Milestones.Length; i++)
@@ -509,21 +549,24 @@ namespace DrawArrow
             }
             if (rankingMode.HasValue)
             {
-                int score = starRacePlayerEntry != null ? (int)starRacePlayerEntry.Score :
+                double score = starRacePlayerEntry != null ? starRacePlayerEntry.Score :
                     RankingScore(rankingMode, RankingPeriod(rankingMode, utc));
                 string best = score > 0 ? FormatRankingScore(score) : "—";
-                string rank = starRacePlayerEntry != null ? $"#{starRacePlayerEntry.Rank + 1}" :
+                string rank = starRacePlayerEntry != null ? RankingPosition(starRacePlayerEntry) > 0
+                    ? $"#{RankingPosition(starRacePlayerEntry)}" : "Outside Top 100" :
                     starRaceLoading ? "Loading…" : score <= 0 && starRaceError == null ? "Unranked" : "Unavailable";
                 var rankBadge = new Rect(541, statsTop + listOffset, 376, 68);
                 Ink.Card(rankBadge, CircuitStyle.SoftControl, 16);
                 Ink.TextAt(rankBadge, $"Your rank: {rank}", 29, CircuitStyle.ControlInk, TextAnchor.MiddleCenter, true);
-                Ink.TextAt(new Rect(163, 697 + listOffset, 362, 62), $"Your best: {best}",
+                string scoreLabel = rankingMode == RankingCategory.Streak ? "Your streak" : "Your best";
+                Ink.TextAt(new Rect(163, 697 + listOffset, 362, 62), $"{scoreLabel}: {best}",
                     27, FG, TextAnchor.MiddleLeft);
             }
             string heading = rankingMode switch
             {
                 null => "Weekly stars",
-                GameMode.Daily => "Fastest today",
+                RankingCategory.Daily => "Fastest today",
+                RankingCategory.Streak => "Current daily win streak",
                 _ => "Highest level cleared"
             };
             Ink.TextAt(new Rect(163, 774 + listOffset, 754, 62), $"Top {RankingLimit} · {heading}", 37, FG, TextAnchor.MiddleLeft, true);
@@ -574,8 +617,11 @@ namespace DrawArrow
                     }
                     string playerName = NormalizeProfileName(profile?.name);
                     if (string.IsNullOrEmpty(playerName)) playerName = "Player";
-                    DrawRankingRow(row, entry.Rank + 1, playerName, profile?.avatar ?? 0,
-                        FormatRankingScore((int)entry.Score), Time.unscaledTime);
+                    int position = RankingPosition(entry);
+                    bool isPlayer = !string.IsNullOrEmpty(starRacePlayerEntry?.PlayerId) &&
+                        entry.PlayerId == starRacePlayerEntry.PlayerId && position >= 1 && position <= RankingLimit;
+                    DrawRankingRow(row, position, playerName, profile?.avatar ?? 0,
+                        FormatRankingScore(entry.Score), Time.unscaledTime, isPlayer);
                 }
                 GUI.EndScrollView();
             }
@@ -607,11 +653,11 @@ namespace DrawArrow
                 Ink.TextAt(new Rect(row.xMax - 290, row.y, 260, row.height), reward + (reward == 1 ? " Hint" : " Hints"),
                     33, FG, TextAnchor.MiddleRight, true);
             }
-            Ink.TextAt(new Rect(154, top + 790, 772, 92), "Rewards are added automatically on your\nfirst login next week.", 29, FG, TextAnchor.MiddleCenter);
+            Ink.TextAt(new Rect(154, top + 790, 772, 92), "Rewards use your final weekly rank.\nConnect next week to collect them.", 29, FG, TextAnchor.MiddleCenter);
             if (Ink.Button(new Rect(340, top + 910, 400, 78), "Back", StarRaceAccent, Color.white, 34)) cupRewardsOpen = false;
         }
 
-        void DrawRankingRow(Rect row, int position, string playerName, int avatar, string score, float time)
+        void DrawRankingRow(Rect row, int position, string playerName, int avatar, string score, float time, bool isPlayer = false)
         {
             const float rankWidth = 156;
             var rankRect = new Rect(row.x + 12, row.y, rankWidth, row.height);
@@ -619,17 +665,30 @@ namespace DrawArrow
             var scoreRect = new Rect(row.xMax - 194, row.y, 175, row.height);
             float nameX = avatarRect.xMax + 16;
             bool podium = RankPodiumArt.IsPodium(position);
-            RankPodiumArt.DrawFrame(row, position, time);
+            var textColor = isPlayer ? Ink.Hex("123F36") : CircuitStyle.ControlInk;
+            if (isPlayer)
+            {
+                Ink.Card(row, Ink.Hex("149B78"), 22);
+                Ink.Card(new Rect(row.x + 4, row.y + 4, row.width - 8, row.height - 8), Ink.Hex("D5F8E8"), 18);
+            }
+            else RankPodiumArt.DrawFrame(row, position, time);
             if (podium)
             {
                 RankPodiumArt.DrawBadge(new Rect(rankRect.center.x - 50, row.center.y - 55, 100, 110), position, time);
                 Ink.Circle(avatarRect.center, 30, RankPodiumArt.Metal(position));
             }
-            else Ink.TextAt(rankRect, position.ToString(), 25, CircuitStyle.ControlInk, TextAnchor.MiddleCenter, true);
+            else Ink.TextAt(rankRect, position.ToString(), 25, textColor, TextAnchor.MiddleCenter, true);
             DrawProfileAvatar(avatarRect, avatar);
-            Ink.TextAt(new Rect(nameX, row.y, Mathf.Min(365, scoreRect.xMin - nameX - 3), row.height), playerName,
-                27, CircuitStyle.ControlInk, TextAnchor.MiddleLeft, true);
-            Ink.TextAt(scoreRect, score, 28, CircuitStyle.ControlInk, TextAnchor.MiddleRight, true);
+            Ink.TextAt(new Rect(nameX, isPlayer ? row.y + 24 : row.y,
+                Mathf.Min(365, scoreRect.xMin - nameX - 3), isPlayer ? 48 : row.height), playerName,
+                27, textColor, TextAnchor.MiddleLeft, true);
+            if (isPlayer)
+            {
+                var badge = new Rect(nameX, row.y + 78, 72, 30);
+                Ink.Card(badge, Ink.Hex("149B78"), 10);
+                Ink.TextAt(badge, "YOU", 19, Color.white, TextAnchor.MiddleCenter, true);
+            }
+            Ink.TextAt(scoreRect, score, 28, textColor, TextAnchor.MiddleRight, true);
         }
 
         void DrawRankingTabs(float topOffset)
@@ -637,11 +696,11 @@ namespace DrawArrow
             bool enabled = GUI.enabled;
             GUI.enabled = enabled && !starRaceLoading;
             const float tabGap = 18;
-            float tabWidth = (754 - tabGap) / LeaderboardTabs.Length;
+            float tabWidth = (754 - tabGap * (LeaderboardTabs.Length - 1)) / LeaderboardTabs.Length;
             for (int i = 0; i < LeaderboardTabs.Length; i++)
             {
                 var mode = LeaderboardTabs[i];
-                string label = mode == GameMode.Classic ? "Classic" : "Daily";
+                string label = mode.ToString();
                 bool selected = mode == rankingMode;
                 if (Ink.Button(new Rect(163 + i * (tabWidth + tabGap), LeaderboardTabTop + topOffset, tabWidth, LeaderboardTabHeight), label,
                     selected ? CircuitStyle.Accent : CircuitStyle.SoftControl,
@@ -665,11 +724,12 @@ namespace DrawArrow
             return Ink.HitButton(rect, new GUIContent(string.Empty, "Leaderboards"), GUIStyle.none);
         }
 
-        string FormatRankingScore(int score) => rankingMode switch
+        string FormatRankingScore(double score) => rankingMode switch
         {
-            null => $"{score} ★",
-            GameMode.Daily => $"{score / 60000:00}:{score / 1000 % 60:00}.{score % 1000:000}",
-            _ => $"Level {score}"
+            null => $"{(int)score} ★",
+            RankingCategory.Daily => $"{(int)score / 60000:00}:{(int)score / 1000 % 60:00}.{(int)score % 1000:000}",
+            RankingCategory.Streak => DailyWinRanking.Days(score) + (DailyWinRanking.Days(score) == 1 ? " day" : " days"),
+            _ => $"Level {(int)score}"
         };
 
         void LaunchPendingMoreGame()
@@ -679,7 +739,6 @@ namespace DrawArrow
             var (mode, level) = pendingMoreGame.Value;
             pendingMoreGame = null;
             moreGamesOpen = false;
-            skipMoreGameEntrySlide = true;
             StartGame(mode, level);
         }
 
@@ -1054,7 +1113,7 @@ namespace DrawArrow
             bool showZoomControls = showClassicGuidance && Arrows != null;
             bool showModeStatus = Modes.IsTimed(Mode) || Schulte != null || Octa != null;
             GUI.BeginGroup(new Rect(0,gameViewport.yMin,Width,340));
-            GUI.enabled = GUI.enabled && !showHardLevelPopup && !TeachingFirstTap && !TeachingZoom && !TeachingArrowSwitch && !TeachingWorkshop && !showMechanicTutorial &&
+            GUI.enabled = GUI.enabled && !HintTutorialActive && !showHardLevelPopup && !TeachingFirstTap && !TeachingZoom && !TeachingArrowSwitch && !TeachingWorkshop && !showMechanicTutorial &&
                 !won && !RewardAdPending && !(failed && HeartBreakProgress(0) < 1);
             if(CircuitStyle.IconButton(new Rect(48,GameHeaderButtonTop,GameHeaderButtonSize,GameHeaderButtonSize),"CommonIconBack"))
             {ReturnHome();GUI.EndGroup();return;}
@@ -1073,11 +1132,11 @@ namespace DrawArrow
                 DrawGameHeart(new Rect(heartCenterX - heartSize * .5f, 207 - heartSize * .5f, heartSize, heartSize), i);
             }
             GUI.enabled = GUI.enabled && CanInteract;
-            DrawHintButton(mainHintRect);
+            if (HintAvailable) DrawHintButton(mainHintRect);
             GUI.enabled = true;
-            if (!showHardLevelPopup && !showMechanicTutorial) DrawAutoWinButton(new Rect(48, 160, 228, 74));
+            if (!HintTutorialActive && !showHardLevelPopup && !showMechanicTutorial) DrawAutoWinButton(new Rect(48, 160, 228, 74));
 #if UNITY_EDITOR || DEVELOPMENT_BUILD || ARROW_VIDEO_BUILD
-            if (!showHardLevelPopup) DrawCaptureButtons();
+            if (!HintTutorialActive && !showHardLevelPopup) DrawCaptureButtons();
 #endif
             if(showModeStatus)Ink.TextAt(new Rect(160,249,760,70),Modes.IsTimed(Mode)?Mathf.CeilToInt(timeLeft)+"s":Schulte!=null?"Find "+Schulte.Next:Octa.MovesLeft+" moves",39,FG,TextAnchor.MiddleCenter,true);
             GUI.EndGroup();
@@ -1104,6 +1163,7 @@ namespace DrawArrow
                 return;
             }
             DrawArrowCombo(boardRect);
+            DrawArrowLike(boardRect);
 #if UNITY_EDITOR || DEVELOPMENT_BUILD || ARROW_VIDEO_BUILD
             DrawCaptureHand(boardRect.position);
 #endif
@@ -1118,7 +1178,7 @@ namespace DrawArrow
                     var boardCenter = projectedCenter;
                     projectedCenter += boardRect.position;
                     foreach (var arrow in flying)
-                        DrawArrowPath(arrow.id, arrow.elapsed, arrow.id == victoryFinalArrow);
+                        DrawArrowPath(arrow.id, arrow.elapsed, arrow.id == victoryFinalArrow, arrow.color);
                     projectedCenter = boardCenter;
                 }
                 else if (victoryPhase == VictoryPhase.Confetti && Event.current.type == EventType.Repaint)
@@ -1172,9 +1232,38 @@ namespace DrawArrow
             else if (teachZoom && !CapturePlaying) DrawZoomTutorial(boardRect, instructionRect, zoomPlus);
             else if (TeachingArrowSwitch) DrawArrowSwitchTutorial(boardRect, instructionRect);
             else if (TeachingWorkshop) DrawWorkshopTutorial(boardRect, instructionRect);
+            if (HintTutorialActive && !paused && !ArrowsAreAppearing)
+                DrawHintTutorial(boardRect, new Rect(mainHintRect.x, mainHintRect.y + gameViewport.yMin,
+                    mainHintRect.width, mainHintRect.height));
             if(RewardAdPending)Ink.TextAt(new Rect(180,gameViewport.center.y-45,720,90),"Loading ad…",38,FG,TextAnchor.MiddleCenter,true);
             bool lastHeartBreaking = failed && HeartBreakProgress(0) < 1;
             if(!RewardAdPending&&!lastHeartBreaking&&(paused||won||failed))DrawModal();
+        }
+
+        void DrawHintTutorial(Rect board, Rect button)
+        {
+            Ink.Rect(gameViewport, new Color(.06f, .05f, .10f, .78f));
+            if (HintTutorialAwaitingClick)
+            {
+                bool enabled = GUI.enabled;
+                GUI.enabled = true;
+                DrawHintButton(button);
+                GUI.enabled = enabled;
+                if (Event.current.type == EventType.Repaint)
+                {
+                    DrawTutorialHand(button.center + new Vector2(8, 20));
+                    Ink.TextAt(new Rect(gameViewport.xMin + 40, button.yMax + 38, gameViewport.width - 80, 80),
+                        "Tap Hint to find an arrow you can clear.", 34, Color.white, TextAnchor.MiddleCenter, true);
+                }
+            }
+            else if (hint >= 0 && Event.current.type == EventType.Repaint)
+            {
+                GUI.BeginGroup(board);
+                DrawArrowPath(hint, colorOverride: Ink.Gold);
+                GUI.EndGroup();
+                Ink.TextAt(new Rect(gameViewport.xMin + 40, button.yMax + 38, gameViewport.width - 80, 80),
+                    "The golden arrow can leave the board!", 34, Color.white, TextAnchor.MiddleCenter, true);
+            }
         }
 
         void DrawFreezeTutorial(Rect board)
@@ -1268,6 +1357,38 @@ namespace DrawArrow
             ("Incredible!", Ink.Hex("FFDA69")),
             ("Perfect!", Ink.Hex("FF7D83"))
         };
+
+        Texture2D arrowLikeArtwork;
+
+        void DrawArrowLike(Rect board)
+        {
+            if (arrowLikeElapsed < 0 || paused || failed || modalHelp || CaptureHudHidden ||
+                Event.current.type != EventType.Repaint) return;
+            if (!arrowLikeArtwork) arrowLikeArtwork = Resources.Load<Texture2D>("Artwork/FeedbackLike");
+            if (!arrowLikeArtwork) return;
+
+            float age = arrowLikeElapsed;
+            float alpha = Mathf.Lerp(.45f, 1, Mathf.SmoothStep(0, 1, age / .08f)) *
+                (1 - Mathf.SmoothStep(0, 1, Mathf.InverseLerp(.72f, ArrowLikeDuration, age)));
+            float pop = Mathf.Clamp01(age / .22f);
+            float size = 164 * (Mathf.Lerp(.76f, 1, Mathf.SmoothStep(0, 1, pop)) +
+                .08f * Mathf.Sin(pop * Mathf.PI));
+            var center = board.position + arrowLikePosition;
+            var matrix = GUI.matrix;
+            var color = GUI.color;
+            try
+            {
+                GUIUtility.RotateAroundPivot(-7 * (1 - pop), center);
+                GUI.color = Ink.WithAlpha(Color.white, alpha);
+                GUI.DrawTexture(new Rect(center.x - size * .5f, center.y - size * .5f, size, size),
+                    arrowLikeArtwork, ScaleMode.ScaleToFit, true);
+            }
+            finally
+            {
+                GUI.color = color;
+                GUI.matrix = matrix;
+            }
+        }
 
         void DrawArrowCombo(Rect board)
         {
@@ -1440,7 +1561,7 @@ namespace DrawArrow
                 {
                     int index = ((ArrowSwitchLevelData)Level).tutorialSwitchArrow;
                     var flight = flying.Find(item => item.id == index);
-                    if (flight != null) DrawArrowPath(index, flight.elapsed, colorOverride: Ink.Hex("FFDE8B"));
+                    if (flight != null) DrawArrowPath(index, flight.elapsed, colorOverride: flight.color);
                 }
                 GUI.EndGroup();
             }
@@ -1840,6 +1961,55 @@ namespace DrawArrow
                 rateUsPending = false;
         }
 
+        Vector3[][] winPreviewPaths;
+        Vector3[] winPreviewDirections;
+        Color[] winPreviewColors;
+        Rect winPreviewBounds;
+        bool winPreviewKeepOrientation;
+
+        void CaptureWinPreview()
+        {
+            winPreviewPaths = null;
+            if (Arrows == null || Arrows.Cube) return;
+            winPreviewBounds = Arrows.ContentBounds;
+            winPreviewKeepOrientation = Level.PreserveBoardOrientation;
+            winPreviewPaths = new Vector3[Arrows.Paths.Length][];
+            winPreviewDirections = new Vector3[Arrows.Paths.Length];
+            winPreviewColors = new Color[Arrows.Paths.Length];
+            for (int i = 0; i < Arrows.Paths.Length; i++)
+            {
+                winPreviewPaths[i] = Arrows.Paths[i].ToArray();
+                winPreviewDirections[i] = Arrows.Direction(i);
+                winPreviewColors[i] = ArrowColor(i);
+            }
+        }
+
+        void DrawWinPreview(Rect frame)
+        {
+            Ink.Card(new Rect(frame.x, frame.y + 9, frame.width, frame.height), Ink.WithAlpha(Color.black, .1f), 28);
+            Ink.Card(frame, Color.Lerp(CircuitStyle.Accent, CircuitStyle.Panel, .78f), 28);
+            var paper = new Rect(frame.x + 10, frame.y + 10, frame.width - 20, frame.height - 20);
+            Ink.Card(paper, CircuitStyle.Background, 20);
+            if (Event.current.type != EventType.Repaint || winPreviewPaths == null) return;
+            var area = new Rect(paper.x + 24, paper.y + 24, paper.width - 48, paper.height - 48);
+            bool rotate = BoardLayout.ShouldRotate(winPreviewBounds, winPreviewKeepOrientation);
+            float cell = BoardLayout.FitScale(area, rotate
+                ? new Rect(0, 0, winPreviewBounds.height, winPreviewBounds.width) : winPreviewBounds);
+            float stroke = Mathf.Min(cell * .2f, 5);
+            Vector2 Point(Vector3 p) => BoardLayout.ProjectOriented(new Vector2(p.x, p.y), winPreviewBounds, area.center, cell, rotate);
+            for (int i = 0; i < winPreviewPaths.Length; i++)
+            {
+                var path = winPreviewPaths[i];
+                if (path.Length == 0) continue;
+                var color = winPreviewColors[i];
+                for (int j = 1; j < path.Length; j++) Ink.Line(Point(path[j - 1]), Point(path[j]), stroke, color);
+                var direction = winPreviewDirections[i];
+                CircuitStyle.ArrowHead(Point(path[path.Length - 1]),
+                    BoardLayout.ScreenDirection(new Vector2(direction.x, direction.y), rotate).normalized,
+                    Mathf.Min(cell * .58f, stroke * 3.8f), stroke, color);
+            }
+        }
+
         void DrawWinPopup()
         {
             // Fully cover gameplay, including the frame in which the last arrow
@@ -1847,23 +2017,29 @@ namespace DrawArrow
             GUI.enabled=!resultTransition.Pending;
             Ink.Rect(gameViewport,CircuitStyle.Background);
             DrawCelebration();
-            float height=winHintReward>0?1380:1220;
-            var panel=new Rect(gameViewport.center.x-450,gameViewport.center.y-height*.5f,900,height);
+            float height=winHintReward>0?1580:1470;
+            float fit = Mathf.Min(1, Mathf.Min((gameViewport.width - 32) / 900, (gameViewport.height - 32) / height));
+            var popupMatrix = GUI.matrix;
+            GUI.matrix = popupMatrix * Matrix4x4.TRS(
+                new Vector3(gameViewport.center.x - 450 * fit, gameViewport.center.y - height * fit * .5f, 0),
+                Quaternion.identity, new Vector3(fit, fit, 1));
+            var panel=new Rect(0,0,900,height);
             Ink.Card(new Rect(panel.x,panel.y+12,panel.width,panel.height),Ink.WithAlpha(Color.black,.07f),40);
             Ink.Card(panel,Color.Lerp(CircuitStyle.Background,Color.white,CircuitStyle.Theme==2?.07f:.5f),40);
             int earnedStars = StarRace.StarsFromHearts(Mode == GameMode.OneLife ? hearts + 2 : hearts);
             for(int i=0;i<3;i++)
             {
-                float size=i==1?154:106;
-                var center=new Vector2(panel.center.x+(i-1)*150,panel.y+(i==1?146:166));
+                float size=i==1?116:84;
+                var center=new Vector2(panel.center.x+(i-1)*150,panel.y+(i==1?76:92));
                 var starColor=i<earnedStars?Ink.Gold:Ink.WithAlpha(FG,.16f);
                 CircuitStyle.Draw("RiBtnStar",new Rect(center-Vector2.one*size*.5f,Vector2.one*size),starColor,true);
             }
-            Ink.TextAt(new Rect(panel.x+60,panel.y+268,780,108),"Well Done!",76,FG,TextAnchor.MiddleCenter,true);
-            Ink.TextAt(new Rect(panel.x+60,panel.y+380,780,64),
+            Ink.TextAt(new Rect(panel.x+60,panel.y+144,780,74),"Well Done!",64,FG,TextAnchor.MiddleCenter,true);
+            DrawWinPreview(new Rect(panel.x + 70, panel.y + 235, 760, 600));
+            Ink.TextAt(new Rect(panel.x+60,panel.y+851,780,58),
                 Mode == GameMode.Daily ? "Daily Challenge Completed!" : "Level " + (LevelIndex + 1) + " Completed!",
                 34, FG, TextAnchor.MiddleCenter);
-            var stats=new Rect(panel.x+70,panel.y+490,760,170);
+            var stats=new Rect(panel.x+70,panel.y+925,760,126);
             Ink.Card(stats,Ink.WithAlpha(CircuitStyle.Accent,.09f),24);
             bool daily = Mode == GameMode.Daily;
             float column = stats.width / (daily ? 3 : 2);
@@ -1873,18 +2049,18 @@ namespace DrawArrow
                 DrawWinStat(stats, 1, column, "Best time",
                     FormatCompletionTime(DailyChallengeResults.BestTime(Progress, DailyDateKey), true));
             DrawWinStat(stats, daily ? 2 : 1, column, "Moves", moves.ToString());
-            if (dailyWinJustEarned && Ink.Button(new Rect(panel.x + 70, panel.y + 667, 760, 39),
+            if (dailyWinJustEarned && Ink.Button(new Rect(panel.x + 70, panel.y + 1059, 760, 36),
                 "Daily Win · Reward ready · View", CircuitStyle.SoftControl, FG, 24)) OpenDailyWin();
             if(winHintReward>0)
             {
-                var reward=new Rect(panel.x+190,panel.y+710,520,108);
+                var reward=new Rect(panel.x+190,panel.y+1111,520,92);
                 Ink.Card(reward,Ink.WithAlpha(CircuitStyle.Accent,.12f),24);
-                DrawHintBulb(new Rect(reward.x + 100, reward.y + 21, 66, 66), CircuitStyle.Accent);
-                Ink.TextAt(new Rect(reward.x+182,reward.y,250,108),
+                DrawHintBulb(new Rect(reward.x + 100, reward.y + 17, 58, 58), CircuitStyle.Accent);
+                Ink.TextAt(new Rect(reward.x+182,reward.y,250,92),
                     winHintReward == 1 ? "+1 Hint" : $"+{winHintReward} Hints",42,FG,TextAnchor.MiddleLeft,true);
             }
-            float nextY=panel.y+(winHintReward>0?870:710);
-            var nextButton = new Rect(panel.x + 70, nextY, 760, 280);
+            float nextY=panel.y+(winHintReward>0?1219:1111);
+            var nextButton = new Rect(panel.x + 70, nextY, 760, 180);
             bool nextPressed;
             if (!daily && !FinishedLevelSet)
             {
@@ -1892,10 +2068,10 @@ namespace DrawArrow
                 bool hard = Mode == GameMode.Classic && CircuitLevels.IsHardMainLevel(nextIndex);
                 var matrix = Ink.BeginButtonVisual(nextButton);
                 CircuitStyle.RaisedCard(nextButton, hard ? HomeHardLevelColor : CircuitStyle.Accent, 32);
-                Ink.TextAt(new Rect(nextButton.x, nextButton.y + 59, nextButton.width, 84),
+                Ink.TextAt(new Rect(nextButton.x, nextButton.y + 27, nextButton.width, 72),
                     "Next Level", 64, Color.white, TextAnchor.MiddleCenter, true);
                 string subtitle = hard ? $"Level {nextIndex + 1} · Hard Level" : $"Level {nextIndex + 1}";
-                Ink.TextAt(new Rect(nextButton.x + 20, nextButton.y + 147, nextButton.width - 40, 58),
+                Ink.TextAt(new Rect(nextButton.x + 20, nextButton.y + 105, nextButton.width - 40, 48),
                     subtitle, 39, Ink.WithAlpha(Color.white, .9f), TextAnchor.MiddleCenter);
                 GUI.matrix = matrix;
                 nextPressed = Ink.HitButton(nextButton, GUIContent.none, GUIStyle.none);
@@ -1907,12 +2083,13 @@ namespace DrawArrow
             {
                 if (daily) { ReturnHome(); OpenDailyChallenge(dailyDate); }
                 else RequestResultContinue();
-                GUI.enabled=true;return;
+                GUI.matrix=popupMatrix;GUI.enabled=true;return;
             }
-            var home=new Rect(panel.center.x-122.5f,nextY+315,245,90);
+            var home=new Rect(panel.center.x-122.5f,nextY+200,245,74);
             Ink.Card(home,Ink.WithAlpha(CircuitStyle.Accent,.08f),22);
             Ink.TextAt(home,"Home",34,FG,TextAnchor.MiddleCenter,true);
             if(Ink.HitButton(home,GUIContent.none,GUIStyle.none))ReturnHome();
+            GUI.matrix=popupMatrix;
             GUI.enabled=true;
         }
 
@@ -1920,9 +2097,9 @@ namespace DrawArrow
         {
             float x = stats.x + index * width;
             if (index > 0)
-                Ink.Rect(new Rect(x, stats.y + 32, 2, 106), Ink.WithAlpha(CircuitStyle.Accent, .2f));
-            Ink.TextAt(new Rect(x, stats.y + 25, width, 40), label, 27, FG, TextAnchor.MiddleCenter);
-            Ink.TextAt(new Rect(x, stats.y + 70, width, 70), value, 48, FG, TextAnchor.MiddleCenter, true);
+                Ink.Rect(new Rect(x, stats.y + 22, 2, 82), Ink.WithAlpha(CircuitStyle.Accent, .2f));
+            Ink.TextAt(new Rect(x, stats.y + 12, width, 36), label, 27, FG, TextAnchor.MiddleCenter);
+            Ink.TextAt(new Rect(x, stats.y + 50, width, 62), value, 48, FG, TextAnchor.MiddleCenter, true);
         }
 
         static string FormatCompletionTime(int milliseconds, bool showTenths)
@@ -1950,7 +2127,7 @@ namespace DrawArrow
             Ink.Card(rect, CircuitStyle.Accent, 24);
             DrawHintBulb(rect, Color.white);
             bool unlimited=HintEconomy.Unlimited(Mode,LevelIndex);
-            string text=unlimited?"∞":Progress.freeHints>0?Progress.freeHints.ToString():"AD";
+            string text=HintTutorialAwaitingClick?"Free":unlimited?"∞":Progress.freeHints>0?Progress.freeHints.ToString():"AD";
             float radius = Mathf.Min(rect.width, rect.height) * .19f;
             var center = new Vector2(rect.xMax, rect.yMax);
             Ink.Circle(center, radius, Ink.Hex("C6384C"));

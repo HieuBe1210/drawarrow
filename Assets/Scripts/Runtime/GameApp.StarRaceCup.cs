@@ -1,6 +1,9 @@
 using System;
 using System.Linq;
-using Unity.Services.Leaderboards.Models;
+using System.Threading;
+using Unity.Services.Authentication;
+using Unity.Services.Leaderboards;
+using Unity.Services.Leaderboards.Exceptions;
 using UnityEngine;
 
 namespace DrawArrow
@@ -8,51 +11,78 @@ namespace DrawArrow
     public sealed partial class GameApp
     {
         long cupDisplayHour = -1;
-        void AddCupBotsToClassicRanking()
+        bool cupRewardClaimRunning;
+
+        async void ClaimCupLoginRewards()
         {
-            if (!FeatureUnlocks.StarRaceUnlocked(Progress)) return;
+            if (Progress?.starRaceWeeks == null || cupRewardClaimRunning ||
+                string.IsNullOrEmpty(Application.cloudProjectId)) return;
             var utc = DateTime.UtcNow;
-            var bots = StarRaceBots.Standings(StarRace.WeekStart(utc), utc,
-                StarRace.WeekStart(utc).Year * 10000 + StarRace.WeekStart(utc).Month * 100 + StarRace.WeekStart(utc).Day);
-            var entries = starRaceEntries.ToList();
-            foreach (var bot in bots)
-                entries.Add(new LeaderboardEntry(bot.id, bot.name, 0, bot.stars / 3,
-                    metadata: JsonUtility.ToJson(new StarRaceProfile { name = bot.name, avatar = bot.avatar })));
-            var sorted = entries.OrderByDescending(row => row.Score)
-                .ThenBy(row => row.PlayerId.StartsWith("cup-bot-", StringComparison.Ordinal) ? 1 : 0)
-                .ThenBy(row => row.Rank).ThenBy(row => row.PlayerId, StringComparer.Ordinal).Take(RankingLimit).ToArray();
-            starRaceEntries = sorted.Select((row, index) => new LeaderboardEntry(row.PlayerId, row.PlayerName,
-                index, row.Score, metadata: row.Metadata)).ToArray();
-            if (starRacePlayerEntry != null)
+            var pending = Progress.starRaceWeeks.Where(week => StarRaceCup.CanClaim(week, utc))
+                .OrderByDescending(week => week.monday, StringComparer.Ordinal).ToArray();
+            if (pending.Length == 0) return;
+
+            cupRewardClaimRunning = true;
+            using var timeout = new CancellationTokenSource(RankingRequestTimeout);
+            bool entered = false;
+            int total = 0;
+            try
             {
-                var player = starRacePlayerEntry;
-                int passed = bots.Count(bot => bot.stars / 3 > player.Score);
-                starRacePlayerEntry = new LeaderboardEntry(player.PlayerId, player.PlayerName,
-                    player.Rank + passed, player.Score, metadata: player.Metadata);
+                await starRaceRequests.WaitAsync(timeout.Token);
+                entered = true;
+                if (!this) return;
+                await ConnectStarRaceAsync(timeout.Token);
+                string playerId = AuthenticationService.Instance.PlayerId;
+                var archives = await AwaitRankingRequest(
+                    LeaderboardsService.Instance.GetVersionsAsync(StarRaceLeaderboardId), timeout.Token);
+                foreach (var week in pending)
+                {
+                    timeout.Token.ThrowIfCancellationRequested();
+                    if (!this || !AuthenticationService.Instance.IsSignedIn ||
+                        AuthenticationService.Instance.PlayerId != playerId) return;
+                    var archive = archives.Results?.FirstOrDefault(version =>
+                        !string.IsNullOrEmpty(version.Id) && StarRaceCup.MatchesWeek(week.monday, version.Start, version.End));
+                    if (archive == null) continue;
+                    try
+                    {
+                        var result = await AwaitRankingRequest(LeaderboardsService.Instance.GetVersionPlayerScoreAsync(
+                            StarRaceLeaderboardId, archive.Id), timeout.Token);
+                        if (!this || !AuthenticationService.Instance.IsSignedIn ||
+                            AuthenticationService.Instance.PlayerId != playerId) return;
+                        if (result.PlayerId != playerId || result.Score <= 0 || result.Rank < 0 || result.Rank == int.MaxValue) continue;
+                        if (result.Version != null && (result.Version.Id != archive.Id ||
+                            !StarRaceCup.MatchesWeek(week.monday, result.Version.Start, result.Version.End))) continue;
+                        if (!StarRaceCup.TryClaim(Progress, week.monday, result.Rank + 1, DateTime.UtcNow, out int hints)) continue;
+                        // Save each confirmed result before querying another week.
+                        SaveStore.Save(Progress);
+                        total += hints;
+                    }
+                    catch (LeaderboardsException error) when (error.Reason == LeaderboardsExceptionReason.EntryNotFound ||
+                        error.Reason == LeaderboardsExceptionReason.ScoreSubmissionRequired)
+                    {
+                        // No online participation: never infer a rank from local stars.
+                    }
+                }
             }
-        }
-
-        void RefreshLocalCup()
-        {
-            var utc = DateTime.UtcNow;
-            var week = StarRaceCup.Enter(Progress, utc);
-            var rows = StarRaceCup.Board(Progress, week.monday, week.stars, utc);
-            starRaceEntries = rows.Select(row => new LeaderboardEntry(row.id, row.name, row.position - 1, row.stars,
-                metadata: JsonUtility.ToJson(new StarRaceProfile { name = row.name, avatar = row.avatar }))).ToArray();
-            starRacePlayerEntry = starRaceEntries.First(row => row.PlayerId == StarRaceCup.PlayerId);
-            starRaceError = null;
-            cupDisplayHour = utc.Ticks / TimeSpan.TicksPerHour;
-            SaveStore.Save(Progress);
-        }
-
-        void ClaimCupLoginRewards()
-        {
-            if (Progress == null) return;
-            int reward = StarRaceCup.ClaimFinishedWeeks(Progress, DateTime.UtcNow);
-            if (reward <= 0) return;
-            SaveStore.Save(Progress);
-            Play("weekly_reward", .5f);
-            Notify("Event Cup: +" + reward + " Hints from last week's results!");
+            catch (OperationCanceledException) when (timeout.IsCancellationRequested)
+            {
+                Debug.LogWarning("Weekly rewards will retry on the next login: rankings timed out.");
+            }
+            catch (Exception error)
+            {
+                Debug.LogWarning("Weekly rewards will retry on the next login: " + error.Message);
+            }
+            finally
+            {
+                timeout.Cancel();
+                if (entered) starRaceRequests.Release();
+                cupRewardClaimRunning = false;
+                if (this && total > 0)
+                {
+                    Play("weekly_reward", .5f);
+                    Notify("Event Cup: +" + total + " Hints from finished weekly rankings!");
+                }
+            }
         }
     }
 }

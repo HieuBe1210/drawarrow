@@ -4,9 +4,11 @@ namespace DrawArrow
 {
     public static class FeatureUnlocks
     {
+        public const int HintLevel=11;
         public const int StarRaceLevel=11;
         public const int DailyLevel=7;
         public const int MoreGamesLevel=16;
+        public static bool HintUnlocked(ProgressData progress)=>Completed(progress)>=HintLevel-1;
         public static bool StarRaceUnlocked(ProgressData progress)=>Completed(progress)>=StarRaceLevel-1;
         public static bool DailyUnlocked(ProgressData progress)=>Completed(progress)>=DailyLevel-1;
         public static bool MoreGamesUnlocked(ProgressData progress)=>Completed(progress)>=MoreGamesLevel-1;

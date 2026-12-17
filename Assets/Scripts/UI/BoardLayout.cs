@@ -43,9 +43,9 @@ namespace DrawArrow
         public static Rect Viewport(Rect safeArea,float screenHeight,Vector2 offset,float scale)
             =>new Rect((safeArea.x-offset.x)/scale,(screenHeight-safeArea.yMax-offset.y)/scale,safeArea.width/scale,safeArea.height/scale);
 
-        public static Vector2 ClampPan(Vector2 offset, Vector2 viewport, Vector2 content)
+        public static Vector2 ClampPan(Vector2 offset, Vector2 viewport, Vector2 content, float rangeMultiplier = 1)
         {
-            var limit = Vector2.Max(Vector2.zero, (content - viewport) * .5f);
+            var limit = Vector2.Max(Vector2.zero, (content - viewport) * .5f) * Mathf.Max(1, rangeMultiplier);
             return new Vector2(Mathf.Clamp(offset.x, -limit.x, limit.x),
                 Mathf.Clamp(offset.y, -limit.y, limit.y));
         }

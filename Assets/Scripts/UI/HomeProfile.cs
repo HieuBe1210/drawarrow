@@ -18,6 +18,7 @@ namespace DrawArrow
             "437D58", "B45645", "356F85", "575377"
         };
         bool profileOpen, renameOpen, focusProfileName;
+        float renameStartedAt;
         string draftProfileName, profileError, renameInput, renameError;
         int draftAvatar;
         GUIStyle profileNameStyle;
@@ -91,7 +92,9 @@ namespace DrawArrow
             GUI.enabled = true;
             if (renameOpen)
             {
-                DrawProfileRename();
+                DrawOverlayEntry(DrawProfileRename,
+                    Mathf.Clamp01((Time.unscaledTime - renameStartedAt) / ScreenTransitionDuration),
+                    pivot: new Vector2(540, 555));
                 return;
             }
             if (cancel)
@@ -191,6 +194,8 @@ namespace DrawArrow
             renameInput = draftProfileName;
             renameError = "";
             renameOpen = true;
+            renameStartedAt = Time.unscaledTime;
+            Ink.CancelButtonAnimation();
             if (TouchScreenKeyboard.isSupported) OpenProfileKeyboard();
             else focusProfileName = true;
         }
@@ -221,7 +226,7 @@ namespace DrawArrow
             bool submit = e.type == EventType.KeyDown && GUI.GetNameOfFocusedControl() == ProfileNameControl &&
                 (e.keyCode == KeyCode.Return || e.keyCode == KeyCode.KeypadEnter);
             if (submit) e.Use();
-            Ink.Rect(new Rect(0, 0, Width, Height), new Color(0, 0, 0, .40f));
+            DrawOverlayShade(new Rect(0, 0, Width, Height), .40f);
             Ink.Card(new Rect(150, 335, 780, 440), CircuitStyle.Panel, 36);
             Ink.TextAt(new Rect(188, 369, 704, 76), "Change name", 50, FG, TextAnchor.MiddleCenter, true);
             var field = new Rect(205, 466, 670, 92);

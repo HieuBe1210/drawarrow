@@ -9,6 +9,7 @@ namespace DrawArrow
     public sealed class DailyRunState
     {
         public string date;
+        public long savedAtUtcTicks;
         public int levelIndex;
         // Keep the board itself: a catalogue update must not change an unfinished day.
         public LevelData level;

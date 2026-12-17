@@ -31,7 +31,6 @@ namespace DrawArrow
 
         void PrepareDailyChallenge(GameMode mode, bool restart)
         {
-            SaveDailyRuntime();
             dailyRunToRestore = null;
             if (mode != GameMode.Daily) return;
             var date = requestedDailyDate ?? (restart && Mode == GameMode.Daily
@@ -130,6 +129,7 @@ namespace DrawArrow
                 DailyChallengeProgress.StoreRun(Progress, new DailyRunState
                 {
                     date = DailyDateKey,
+                    savedAtUtcTicks = DateTime.UtcNow.Ticks,
                     levelIndex = LevelIndex,
                     level = Level,
                     removedArrows = dailyRemovedArrows.ToArray(),

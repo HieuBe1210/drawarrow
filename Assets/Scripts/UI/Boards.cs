@@ -56,7 +56,7 @@ namespace DrawArrow
         void CancelArrowPress(){arrowPress.Cancel();draggingBoard=false;pointerMoved=false;boardFingerId=-1;panVelocity=Vector2.zero;pinchingBoard=false;lastEmptyTapAt=float.NegativeInfinity;}
         void OnApplicationFocus(bool focused)
         {
-            if (!focused) CancelArrowPress();
+            if (!focused) { CancelArrowPress(); SaveCurrentRun(); }
             else if (Application.isMobilePlatform) ApplyFrameRateTarget();
         }
         ArrowMotionPath MotionPath(int i)
@@ -79,7 +79,7 @@ namespace DrawArrow
         float arrowAppearanceStart = float.PositiveInfinity;
         bool ArrowsAreAppearing => Arrows != null && !Arrows.Cube &&
             Time.unscaledTime < arrowAppearanceStart + ArrowAppearanceStagger + ArrowAppearanceFade;
-        bool CanInteract=>!won&&!failed&&!paused&&!RewardAdPending&&!resultTransition.Pending&&!modalHelp&&!LevelToolsOpen&&hardLevelClearRate==0&&!ArrowsAreAppearing;
+        bool CanInteract=>!HintTutorialActive&&!won&&!failed&&!paused&&!RewardAdPending&&!resultTransition.Pending&&!modalHelp&&!LevelToolsOpen&&hardLevelClearRate==0&&!ArrowsAreAppearing;
         Vector3 RotatePoint(Vector3 p)
         {
             var center=new Vector3((Level.width-1)*.5f,(Level.height-1)*.5f,(Level.depth-1)*.5f);
@@ -156,7 +156,7 @@ namespace DrawArrow
                         DrawArrowPath(i, colorOverride: Ink.WithAlpha(ArrowColor(i), Mathf.SmoothStep(0, 1, reveal)));
                 }
                 if (CaptureHudHidden || victoryPhase != VictoryPhase.Flight)
-                    foreach(var f in flying)DrawArrowPath(f.id,f.elapsed);
+                    foreach(var f in flying)DrawArrowPath(f.id,f.elapsed,colorOverride:f.color);
                 if(PreviewArrow>=0&&Arrows.Active[PreviewArrow])DrawArrowPath(PreviewArrow);
                 foreach (var burst in iceBreakStarted)
                     DrawIceBreak(burst.Key, burst.Value);
@@ -372,7 +372,9 @@ namespace DrawArrow
             return arrow >= 0 && ArrowHitDistance(arrow, position) < ArrowTapRadius ? arrow : -1;
         }
 
-        Vector2 ClampBoardPan(Vector2 value) => BoardLayout.ClampPan(value, zoomViewport.size, fitBoardSize * zoom);
+        // Allow three times the panning room around the arrows when zoomed in.
+        Vector2 ClampBoardPan(Vector2 value) => BoardLayout.ClampPan(value, zoomViewport.size,
+            fitBoardSize * zoom, zoom > 1 ? 3 : 1);
 
         void SetBoardZoom(float value) => ZoomBoardAt(value, zoomViewport.center, zoomViewport.center);
 
@@ -456,7 +458,17 @@ namespace DrawArrow
                 revealUntil = Time.unscaledTime + 2;
                 Notify("Arrow revealed. Tap again to move it.");
             }
-            else TapArrow(hit);
+            else
+            {
+                bool waitedForClear = arrowThinkingTime >= ArrowLikeWait;
+                int remaining = Arrows.Remaining;
+                TapArrow(hit);
+                if (waitedForClear && Arrows.Remaining < remaining)
+                {
+                    arrowLikePosition = position;
+                    pendingArrowLike = hit;
+                }
+            }
         }
         void DrawClearedArrowDots(Rect viewport, Vector2 boardOrigin)
         {
@@ -728,20 +740,20 @@ namespace DrawArrow
             GUI.color = tint;
         }
 
-        Color ArrowColor(int i)
+        Color ArrowColor(int i, bool feedback = true)
         {
             if (Arrows.IsKeyArrow(i) || Arrows.IsLocked(i)) return KeyGroupColor(i);
             if (DisplayedIceCount(i) > 0) return FrozenArrowColor;
             if (Arrows.Chameleon != null)
             {
                 var color = ChameleonPalette[Arrows.ChameleonColor(i)];
-                return i == hint && Time.unscaledTime < hintUntil
+                return feedback && i == hint && Time.unscaledTime < hintUntil
                     ? Color.Lerp(color, Color.white, .3f + .24f * Mathf.Sin(Time.unscaledTime * 10)) : color;
             }
-            if(i==hint&&Time.unscaledTime<hintUntil)return Ink.Gold;
-            if(collidedArrows.Contains(i))return Arrows.CanExit(i)?Ink.Hex("32B956"):Ink.Red;
-            if(i==PreviewArrow)return HeldArrowColor;
-            if(Mode==GameMode.ArrowWorkshop&&workshopRotateSelected)return CircuitStyle.Accent;
+            if(feedback && i==hint&&Time.unscaledTime<hintUntil)return Ink.Gold;
+            if(feedback && collidedArrows.Contains(i))return Arrows.CanExit(i)?Ink.Hex("32B956"):Ink.Red;
+            if(feedback && i==PreviewArrow)return HeldArrowColor;
+            if(feedback && Mode==GameMode.ArrowWorkshop&&workshopRotateSelected)return CircuitStyle.Accent;
             if(Mode==GameMode.ArrowClash)return Color.Lerp(Ink.Palette[Mathf.Abs(Level.arrows[i].color)%7],Ink.Hex("101D35"),.12f);
             if(Mode==GameMode.CatEscape||Mode==GameMode.Zoo)return Color.Lerp(Ink.Palette[i%7],Ink.Hex("101D35"),.12f);
             if(Mode==GameMode.Countdown&&i==UrgentArrow())return Ink.Red;
@@ -758,11 +770,25 @@ namespace DrawArrow
                 return new Color32((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb, 255);
             return CircuitStyle.ArrowInk;
         }
+
+        static readonly Color ClearArrowColor = Ink.Hex("32B956");
+        static Color ClearArrowFlash(Color original, float elapsed)
+        {
+            // Reach green quickly, hold briefly, then recover the original ink
+            // before even the shortest flight starts fading out.
+            float amount = Mathf.SmoothStep(0, 1, elapsed / .045f) *
+                (1 - Mathf.SmoothStep(0, 1, Mathf.InverseLerp(.12f, .34f, elapsed)));
+            var green = ClearArrowColor;
+            green.a = original.a;
+            return Color.Lerp(original, green, amount);
+        }
+
         void DrawArrowPath(int i,float flight=-1,bool exitScreen=false,Color? colorOverride=null)
         {
             // Keep a readable stroke in screen pixels even on dense boards and
             // downscaled tablet/phone canvases; grow proportionally when zooming.
             var path=Arrows.Paths[i];var color=colorOverride??ArrowColor(i);float width=ArrowStrokeWidth;
+            if (flight >= 0) color = ClearArrowFlash(color, flight);
             if(i==PreviewArrow)width*=1.25f;
             if(!Arrows.Cube)width=Mathf.Min(width,ArrowVisualCell*.25f);
             if(Arrows.IsMechanism(i)&&path.Count>0){var at=Project(path[0]);Ink.Card(new Rect(at.x-boardCell*.23f,at.y-boardCell*.23f,boardCell*.46f,boardCell*.46f),Ink.Hex("C5CFC1"),6);Ink.TextAt(new Rect(at.x-20,at.y-20,40,40),Level.arrows[i].special==3004?"↻":"×",20,Ink.Text,TextAnchor.MiddleCenter,true);return;}

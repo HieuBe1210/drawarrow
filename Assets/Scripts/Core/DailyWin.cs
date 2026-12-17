@@ -7,6 +7,7 @@ namespace DrawArrow
     {
         public string firstSeenDate, lastWinDate;
         public int streakDays, bestStreak, claimedMask;
+        public long streakReachedAtUtcTicks;
     }
 
     public static class DailyWin
@@ -28,8 +29,13 @@ namespace DrawArrow
             if (!DailyChallengeProgress.TryDate(data.lastWinDate, out var last) || (utc.Date - last).Days > 1)
             {
                 data.streakDays = 0;
+                data.streakReachedAtUtcTicks = 0;
                 data.claimedMask = 0;
             }
+            // Older saves did not record achievement time. Start at first observation
+            // rather than inventing an earlier timestamp and unfair tie priority.
+            if (data.streakDays > 0 && data.streakReachedAtUtcTicks <= 0)
+                data.streakReachedAtUtcTicks = utc.Ticks;
         }
 
         public static bool IsUnlocked(ProgressData progress, DateTime utc)
@@ -53,6 +59,7 @@ namespace DrawArrow
             bool consecutive = hasLast && last == utc.Date.AddDays(-1) && data.streakDays > 0;
             if (!consecutive || CycleDay(progress) == 7) data.claimedMask = 0;
             data.streakDays = consecutive ? data.streakDays + 1 : 1;
+            data.streakReachedAtUtcTicks = utc.Ticks;
             data.bestStreak = Math.Max(data.bestStreak, data.streakDays);
             data.lastWinDate = DailyChallengeProgress.DateKey(utc);
             return true;

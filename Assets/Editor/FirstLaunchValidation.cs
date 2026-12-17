@@ -14,6 +14,7 @@ namespace DrawArrow.Editor
             const string key="drawarrow.progress.v1";
             bool hadSave=PlayerPrefs.HasKey(key);string previous=PlayerPrefs.GetString(key);
             var host=new GameObject("First launch validation");
+            host.SetActive(false);
             try
             {
                 PlayerPrefs.DeleteKey(key);
@@ -25,8 +26,8 @@ namespace DrawArrow.Editor
                 Check(page.GetValue(app).ToString()=="Game"&&app.Mode==GameMode.Classic&&app.LevelIndex==0&&app.Level!=null,"First launch goes straight into main level one");
                 Check(SaveStore.Load().hasStartedGame,"First-launch flag is saved before any level is won");
                 app.Progress=SaveStore.Load();open.Invoke(app,null);
-                Check(page.GetValue(app).ToString()=="Home","Reopening before winning level one goes to Home");
-                app.Progress.levels[0]=15;SaveStore.Save(app.Progress);open.Invoke(app,null);
+                Check(page.GetValue(app).ToString()=="Game"&&app.LevelIndex==0,"Reopening before winning level one resumes level one");
+                app.Progress.arrowRuns.Clear();app.Progress.levels[0]=15;SaveStore.Save(app.Progress);open.Invoke(app,null);
                 Check(page.GetValue(app).ToString()=="Home"&&app.Progress.levels[0]==15,"Returning players keep progress and open Home");
                 string legacy=JsonUtility.ToJson(app.Progress).Replace(",\"hasStartedGame\":true","");
                 Check(!legacy.Contains("\"hasStartedGame\""),"Migration fixture predates the first-launch flag");

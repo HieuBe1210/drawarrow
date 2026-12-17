@@ -27,7 +27,11 @@ namespace DrawArrow
             int reward = DailyWin.AvailableHints(Progress, now);
             var matrix = Ink.BeginButtonVisual(rect, .018f);
             Ink.Card(rect, reward > 0 ? Color.Lerp(CircuitStyle.Panel, Ink.Gold, .15f) : CircuitStyle.SoftControl, 24);
-            DrawDailyWinCrown(new Rect(rect.x + 20, rect.y + 18, 72, 65), unlocked ? Ink.Gold : Ink.Muted);
+            var crownColor = unlocked ? Ink.Gold : Ink.Muted;
+            DrawDailyWinCrown(new Rect(rect.x + 20, rect.y + 10, 72, 60), crownColor);
+            string streak = Progress.dailyWin.streakDays.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            Ink.TextAt(new Rect(rect.x + 20, rect.y + 68, 72, 28), streak,
+                Mathf.Min(26, Mathf.FloorToInt(64f / streak.Length)), crownColor, TextAnchor.MiddleCenter, true);
             Ink.TextAt(new Rect(rect.x + 112, rect.y + 9, 580, 44), "Daily Win", 32, FG, TextAnchor.MiddleLeft, true);
             string detail = !unlocked ? "Level 3 · Available from your second day"
                 : DailyWin.WonToday(Progress, now) ? $"{Progress.dailyWin.streakDays}-day streak · Today's win complete"

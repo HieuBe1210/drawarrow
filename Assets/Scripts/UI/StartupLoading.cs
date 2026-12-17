@@ -12,14 +12,23 @@ namespace DrawArrow
         const float LoadingFlightSpeedMultiplier = .3f;
         const float LoadingFlightDuration = .16f / LoadingFlightSpeedMultiplier;
         const float LoadingShapeGap = .18f;
-        static readonly int[] LoadingShapeLevels = { 5, 10, 15 };
+        // Curated silhouettes from across the campaign, including late-game artwork.
+        // Keep this explicit so startup never scans the entire level catalogue.
+        static readonly int[] LoadingShapeLevels =
+        {
+            5, 10, 15, 36, 49, 87,
+            235, 265, 670, 749, 754, 757, 873,
+            1425, 1639, 1764, 1824, 2267, 2409,
+            3420, 4150, 4630, 6055, 6445
+        };
+        const string LastLoadingShapeKey = "arrow.loading.last_shape";
         static readonly Rect LoadingShapeViewport = new Rect(0, 575, Width, 744);
         static readonly Rect LoadingShapeFit = new Rect(150, 60, Width - 300, 624);
         readonly List<Vector3> loadingArrowPoints = new List<Vector3>();
         readonly List<(ArrowMotionPath Path, Vector2 Direction, float Travel, Color Color)> loadingArrows =
             new List<(ArrowMotionPath, Vector2, float, Color)>();
         float loadingShapeStart = float.NegativeInfinity;
-        int loadingShapeIndex;
+        int loadingShapeIndex = -1;
         Rect loadingBoardBounds;
         float loadingBoardCell;
 
@@ -73,14 +82,26 @@ namespace DrawArrow
             }
         }
 
+        void SelectNextLoadingShape()
+        {
+            int previous = loadingShapeIndex >= 0 ? loadingShapeIndex :
+                System.Array.IndexOf(LoadingShapeLevels, PlayerPrefs.GetInt(LastLoadingShapeKey, -1));
+            loadingShapeIndex = previous >= 0
+                ? (previous + Random.Range(1, LoadingShapeLevels.Length)) % LoadingShapeLevels.Length
+                : Random.Range(0, LoadingShapeLevels.Length);
+            int number = LoadingShapeLevels[loadingShapeIndex];
+            PrepareLoadingShape(number);
+            PlayerPrefs.SetInt(LastLoadingShapeKey, number);
+            PlayerPrefs.Save();
+        }
+
         void DrawLoadingShape()
         {
             float now = Time.unscaledTime;
             if (float.IsNegativeInfinity(loadingShapeStart))
             {
                 loadingShapeStart = now;
-                loadingShapeIndex = Random.Range(0, LoadingShapeLevels.Length);
-                PrepareLoadingShape(LoadingShapeLevels[loadingShapeIndex]);
+                SelectNextLoadingShape();
             }
             float time = now - loadingShapeStart;
             float duration = LoadingShapeHold + loadingArrows.Count * LoadingFlightDuration + LoadingShapeGap;
@@ -88,8 +109,7 @@ namespace DrawArrow
             {
                 loadingShapeStart = now;
                 time = 0;
-                loadingShapeIndex = (loadingShapeIndex + 1) % LoadingShapeLevels.Length;
-                PrepareLoadingShape(LoadingShapeLevels[loadingShapeIndex]);
+                SelectNextLoadingShape();
             }
 
             float flightSlot = (time - LoadingShapeHold) / LoadingFlightDuration;

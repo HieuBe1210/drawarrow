@@ -91,11 +91,10 @@ namespace DrawArrow
                 noiseState ^= noiseState << 5;
                 float noise = (noiseState & 0xFFFF) / 32767.5f - 1;
                 lowNoise += .09f * (noise - lowNoise);
-                float pop = (Mathf.Sin(2 * Mathf.PI * (178 * t - 112 * t * t)) * .65f + lowNoise)
-                    * Mathf.Exp(-32 * t);
-                float crackle = noise * noise * noise * Mathf.Exp(-13 * t) * .62f;
-                float envelope = Mathf.Min(1, t / .003f) * Mathf.Clamp01((duration - t) / .04f);
-                samples[first + i] += volume * envelope * (pop + crackle);
+                float attack = Mathf.Sin(Mathf.PI * .5f * Mathf.Min(1, t / .018f));
+                float envelope = attack * attack * Mathf.Exp(-10 * t) *
+                    Mathf.Clamp01((duration - t) / .06f);
+                samples[first + i] += volume * envelope * (lowNoise * .9f + noise * .04f);
             }
         }
 

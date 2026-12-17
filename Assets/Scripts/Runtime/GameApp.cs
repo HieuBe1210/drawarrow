@@ -15,8 +15,7 @@ namespace DrawArrow
         int AdsLevel => page == Page.Game && Mode == GameMode.Classic ? LevelIndex + 1 : ActiveMainLevel + 1;
         bool FinishedLevelSet => Mode != GameMode.Daily && won && LevelIndex == CircuitLevels.LevelCount(Mode) - 1;
         public ArrowBoard Arrows;public OctaBoard Octa;public OneLineBoard OneLine;public LinkBoard Links;public SchulteBoard Schulte;public LevelData Level;
-        MatchTray tray=new MatchTray();readonly Stack<UndoState> history=new Stack<UndoState>();
-        sealed class UndoState {public int arrow;public bool rotation;public List<int> colors;public int hearts;public int moves;public int urgent,deadline;}
+        MatchTray tray=new MatchTray();readonly Stack<ArrowRunMove> history=new Stack<ArrowRunMove>();
         enum Page { Home, Game, Settings }
         Page page;bool paused,won,failed,modalHelp;int hearts,moves,hint=-1;float hintUntil,elapsed,timeLeft,botProgress;
         float yaw=-35,pitch=22,roll,zoom=1;Vector2 pan,lastPointer;bool draggingBoard;string toast="";float toastUntil;int urgentIndex=-1,countdownDeadline;
@@ -26,6 +25,12 @@ namespace DrawArrow
         int arrowCombo;
         float lastComboClear;
         float arrowComboHorizontalOffset;
+        const float ArrowLikeWait = 3f;
+        const float ArrowLikeDuration = 1f;
+        float arrowThinkingTime;
+        float arrowLikeElapsed = -1;
+        int pendingArrowLike = -1;
+        Vector2 arrowLikePosition;
         const float HeartBreakDuration = .44f;
         readonly float[] heartBreakStarted = { float.NegativeInfinity, float.NegativeInfinity, float.NegativeInfinity };
         float HeartBreakProgress(int index) => Mathf.Clamp01((Time.unscaledTime - heartBreakStarted[index]) / HeartBreakDuration);
@@ -37,7 +42,8 @@ namespace DrawArrow
         VictoryPhase victoryPhase;
         int victoryFinalArrow = -1;
         float victoryConfettiElapsed;
-        bool WinPopupVisible => won && victoryPhase == VictoryPhase.None;
+        bool AutoAdvanceAfterWin => Mode == GameMode.Classic && LevelIndex >= 0 && LevelIndex < 4;
+        bool WinPopupVisible => won && !AutoAdvanceAfterWin && victoryPhase == VictoryPhase.None;
         int newlyUnlockedFeatureLevel;
         const string RateUsShownKey = "arrow_tidy_rate_us_shown";
         const string HardLevelRateSeedKey = "arrow.hard_level_rate_seed";
@@ -45,7 +51,7 @@ namespace DrawArrow
         bool winMonthlyCupEarned;
         readonly Dictionary<string, float> lastSoundAt = new Dictionary<string, float>();
         int hardLevelClearRate;
-        sealed class FlyingArrow{public int id;public float elapsed;}
+        sealed class FlyingArrow{public int id;public float elapsed;public Color color;}
         readonly HashSet<int> collidedArrows=new HashSet<int>();
         readonly Dictionary<int,BlockedFlight> blockedFlights=new Dictionary<int,BlockedFlight>();
         readonly Dictionary<int, float> immobileShakeStarted = new Dictionary<int, float>();
@@ -82,6 +88,25 @@ namespace DrawArrow
                 : distance * (1 - Mathf.SmoothStep(0, 1, (time - ImpactTime) / .28f));
         }
         int screenshotFrames;string capturePath;bool captureStarted;
+        bool hintTutorialPending, hintTutorialSuspended;
+        float hintTutorialRevealRemaining;
+        bool HintAvailable => FeatureUnlocks.HintUnlocked(Progress) ||
+            Mode == GameMode.Classic && LevelIndex + 1 >= FeatureUnlocks.HintLevel;
+        bool HintTutorialActive => page == Page.Game && hintTutorialPending && !won && !failed && !CapturePlaying;
+        bool HintTutorialAwaitingClick => HintTutorialActive && hintTutorialRevealRemaining <= 0;
+
+        void UpdateHintTutorial(float delta)
+        {
+            if (!HintTutorialActive || paused || hintTutorialSuspended || hintTutorialRevealRemaining <= 0) return;
+            hintTutorialRevealRemaining = Mathf.Max(0, hintTutorialRevealRemaining - Mathf.Min(delta, .1f));
+            if (hintTutorialRevealRemaining > 0) return;
+            hintTutorialPending = false;
+            hint = -1;
+            hintUntil = 0;
+            Progress.hintTutorialCompleted = true;
+            SaveStore.Save(Progress);
+        }
+
         bool hintAdPending;int hintRequestVersion,winHintReward;
         bool continueAdPending;
         string continueAdError = "";
@@ -103,6 +128,7 @@ namespace DrawArrow
             var camera = Camera.main;if(!camera){camera=new GameObject("Main Camera").AddComponent<Camera>();camera.tag="MainCamera";}if(FindFirstObjectByType<AudioListener>()==null)camera.gameObject.AddComponent<AudioListener>();camera.clearFlags=CameraClearFlags.SolidColor;camera.backgroundColor=Ink.Paper;
             OpenInitialPage();
             ClaimCupLoginRewards();
+            if (!string.IsNullOrEmpty(Application.cloudProjectId)) _ = SyncRankingAsync(RankingCategory.Streak);
             ads = gameObject.AddComponent<AdsController>();
             ads.Begin(AdsLevel, page == Page.Game);
             LoadNoAdsOffer();
@@ -151,6 +177,11 @@ namespace DrawArrow
         void OpenInitialPage()
         {
             page=Page.Home;
+            if(TryResumeSavedRun())
+            {
+                Progress.hasStartedGame=true;SaveStore.Save(Progress);
+                return;
+            }
             if(Progress.hasStartedGame)return;
             StartGame(GameMode.Classic,0);
             Progress.hasStartedGame=true;SaveStore.Save(Progress);
@@ -163,6 +194,17 @@ namespace DrawArrow
             bool playing = page == Page.Game && CanInteract;
             ads.Tick(AdsLevel, playing && !CaptureHudHidden, paused || failed || won || modalHelp || profileOpen || dailyChallengeOpen || dailyWinOpen || CaptureHudHidden);
             if (ads.Blocking) return;
+            // Count only time available to play, not menus, ads or time in the background.
+            if (Application.isFocused && !CapturePlaying)
+            {
+                if (playing && Arrows != null) arrowThinkingTime += Time.unscaledDeltaTime;
+                if (page == Page.Game && !paused && !modalHelp && !LevelToolsOpen && arrowLikeElapsed >= 0)
+                {
+                    arrowLikeElapsed += Time.unscaledDeltaTime;
+                    if (arrowLikeElapsed >= ArrowLikeDuration) arrowLikeElapsed = -1;
+                }
+            }
+            UpdateHintTutorial(Time.unscaledDeltaTime);
             LaunchPendingMoreGame();
             if(resultTransition.Take(out var nextMode,out int nextIndex))
             {
@@ -185,7 +227,15 @@ namespace DrawArrow
             UpdateCapturePlayback();
 #endif
             if(page==Page.Game&&!paused&&!modalHelp&&!LevelToolsOpen)
-                foreach(var arrow in flying)arrow.elapsed+=Time.unscaledDeltaTime;
+                foreach(var arrow in flying)
+                {
+                    arrow.elapsed+=Time.unscaledDeltaTime;
+                    if (arrow.id == pendingArrowLike && arrow.elapsed > 0)
+                    {
+                        pendingArrowLike = -1;
+                        arrowLikeElapsed = 0;
+                    }
+                }
             for (int i = flying.Count - 1; i >= 0; i--)
             {
                 var arrow = flying[i];
@@ -223,14 +273,14 @@ namespace DrawArrow
                     if(timeLeft<=0)Lose(Mode==GameMode.SharkRush?"The shark caught up. Try again!":"Time is up. Try a different route.");
                 }
             }
-            TickDailySave();
+            TickRunSave();
             if(!string.IsNullOrEmpty(capturePath)&&!captureStarted&&++screenshotFrames>35){captureStarted=true;StartCoroutine(Capture());}
-            if(Input.GetKeyDown(KeyCode.Escape)){if(rateUsPending && WinPopupVisible)rateUsPending=false;else if(starRaceOpen)starRaceOpen=false;else if(dailyWinOpen)dailyWinOpen=false;else if(dailyChallengeOpen){if(dailyCollectionOpen)dailyCollectionOpen=false;else dailyChallengeOpen=false;}else if(moreGamesOpen)moreGamesOpen=false;else if(noAdsOfferOpen)CloseNoAdsOffer();else if(renameOpen)CloseProfileRename();else if(profileOpen)CloseHomeProfile();else if(LevelToolsOpen)CloseLevelTestTools();else ReturnHome();}
+            if(!HintTutorialActive && Input.GetKeyDown(KeyCode.Escape)){if(rateUsPending && WinPopupVisible)rateUsPending=false;else if(starRaceOpen)starRaceOpen=false;else if(dailyWinOpen)dailyWinOpen=false;else if(dailyChallengeOpen){if(dailyCollectionOpen)dailyCollectionOpen=false;else dailyChallengeOpen=false;}else if(moreGamesOpen)moreGamesOpen=false;else if(noAdsOfferOpen)CloseNoAdsOffer();else if(renameOpen)CloseProfileRename();else if(profileOpen)CloseHomeProfile();else if(LevelToolsOpen)CloseLevelTestTools();else ReturnHome();}
         }
         void ReturnHome()
         {
             CancelStarRaceVictory();
-            SaveDailyRuntime();
+            SaveCurrentRun();
 #if UNITY_EDITOR || DEVELOPMENT_BUILD || ARROW_VIDEO_BUILD
             ResetCaptureTools();
 #endif
@@ -300,10 +350,13 @@ namespace DrawArrow
             {Notify("Unlock at level "+FeatureUnlocks.MoreGamesLevel);return;}
             dailyWinOpen = false;
             dailyWinJustEarned = false;
+            SaveCurrentRun();
             PrepareDailyChallenge(mode, restart);
 #if UNITY_EDITOR || DEVELOPMENT_BUILD || ARROW_VIDEO_BUILD
             ResetCaptureTools();
 #endif
+            hintTutorialPending = false;
+            hintTutorialRevealRemaining = 0;
             zoomTutorialComplete = false;
             newlyUnlockedFeatureLevel = 0;
             rateUsPending = false;
@@ -313,6 +366,9 @@ namespace DrawArrow
             CancelArrowPress();
             arrowCombo = 0;
             arrowAppearanceStart = float.PositiveInfinity;
+            arrowThinkingTime = 0;
+            arrowLikeElapsed = -1;
+            pendingArrowLike = -1;
             var previousBoard = restart && mode == Mode && index == LevelIndex ? Arrows : null;
             Mode=mode;LevelIndex=index<0?(mode==GameMode.Classic?ActiveMainLevel:Progress.levels[(int)mode]):index;
             if(mode!=GameMode.Daily)LevelIndex=Mathf.Clamp(LevelIndex,0,CircuitLevels.LevelCount(mode)-1);
@@ -371,14 +427,17 @@ namespace DrawArrow
                 ? WorkshopTutorialStep.ChooseTool : WorkshopTutorialStep.Complete;
             workshopRotateSelected = false;
             gameScreenVersion++;
-            if (mode == GameMode.Daily) RestoreDailyRuntime();
+            hintTutorialPending = mode == GameMode.Classic && LevelIndex + 1 == FeatureUnlocks.HintLevel &&
+                !Progress.hintTutorialCompleted && !CapturePlaying;
+            CaptureWinPreview();
+            RestoreCurrentRun(restart);
             if (ads) ads.LevelChanged(AdsLevel);
             winMonthlyCupEarned = false;
             if (!CapturePlaying) Play("level_start", .38f);
         }
         void TapArrow(int i)
         {
-            if(paused||won||failed||hardLevelClearRate!=0)return;
+            if(paused||won||failed||HintTutorialActive||hardLevelClearRate!=0)return;
             if(i<0||i>=Arrows.Active.Length||!Arrows.Active[i]||blockedFlights.ContainsKey(i))return;
             if (FreezeTutorialPending && !CapturePlaying &&
                 (ShowingFreezeIntro || ShowingFreezeCountdown || i != FreezeTutorialArrow)) return;
@@ -399,7 +458,9 @@ namespace DrawArrow
             if(Arrows.CanExit(i))
             {
                 RecordArrowUndo(i);
-                Arrows.Remove(i, deferKey: true);moves++;hint=-1;flying.Add(new FlyingArrow{id=i,elapsed=0});Play("arrow_out_soft",.55f);
+                var originalColor = ArrowColor(i, feedback: false);
+                Arrows.Remove(i, deferKey: true);moves++;hint=-1;flying.Add(new FlyingArrow{id=i,elapsed=0,color=originalColor});Play("arrow_out_soft",.55f);
+                arrowThinkingTime = 0;
                 if (Mode == GameMode.Daily) dailyRemovedArrows.Add(i);
                 float now = Time.unscaledTime;
                 if (i == freezeTutorialStarter && FreezeTutorialPending && !CapturePlaying)
@@ -447,7 +508,7 @@ namespace DrawArrow
                     ? "The arrow must match its gate." : "This arrow is blocked. Clear its path first.");
                 Vibrate();if(hearts<=0)Lose("No hearts left. Every puzzle has another way.");
             }
-            SaveDailyRuntime();
+            SaveCurrentRun();
         }
         int UrgentArrow()=>urgentIndex;
         void Win() => CompleteWin(isTestWin: CapturePlaying);
@@ -456,6 +517,7 @@ namespace DrawArrow
         {
             if (won) return;
             won = true;
+            if (Mode != GameMode.Daily) ArrowRunProgress.Clear(Progress, Mode, LevelIndex);
             var winUtc = DateTime.UtcNow;
             string cupWeek = StarRace.WeekKey(winUtc);
             int previousCupStars = CurrentStarRaceStars(cupWeek);
@@ -496,7 +558,7 @@ namespace DrawArrow
                 RecordRankedWin();
             }
             SaveStore.Save(Progress);
-            PrepareStarRaceVictory(previousCupStars, cupWeek, isTestWin);
+            if (!AutoAdvanceAfterWin) PrepareStarRaceVictory(previousCupStars, cupWeek, isTestWin);
             if (!isTestWin) _ = SyncRankedWinAsync(Mode, syncWeekly: starRaceVictory == null);
             if (Arrows != null && !Arrows.Cube && flying.Count > 0)
             {
@@ -513,7 +575,7 @@ namespace DrawArrow
             victoryWord = VictoryWords[UnityEngine.Random.Range(0, VictoryWords.Length)];
             victoryLetters = Array.ConvertAll(victoryWord.Text.ToCharArray(), letter => letter.ToString());
             victoryLetterWidths = null;
-            Play("result_fireworks", .88f);
+            Play("result_fireworks", .4f);
             Play(winMonthlyCupEarned ? "cup_earned" : "result_pass", .8f);
         }
 
@@ -542,11 +604,18 @@ namespace DrawArrow
             {
                 victoryConfettiElapsed += delta;
                 if (victoryConfettiElapsed >= VictoryConfettiDuration)
-                    victoryPhase = starRaceVictory != null ? VictoryPhase.CupRank : VictoryPhase.None;
+                {
+                    if (AutoAdvanceAfterWin)
+                    {
+                        victoryPhase = VictoryPhase.None;
+                        resultTransition.Request();
+                    }
+                    else victoryPhase = starRaceVictory != null ? VictoryPhase.CupRank : VictoryPhase.None;
+                }
             }
             else if (victoryPhase == VictoryPhase.CupRank) UpdateStarRaceVictory(delta);
         }
-        void Lose(string reason){if(failed||won)return;failed=true;continueAdError="";resultTransition.Begin(Mode,LevelIndex,false);toast=reason;if(Mode!=GameMode.Daily)Progress.streak=0;SaveDailyRuntime();SaveStore.Save(Progress);Play("result_fail",.6f);}
+        void Lose(string reason){if(failed||won)return;failed=true;continueAdError="";resultTransition.Begin(Mode,LevelIndex,false);toast=reason;if(Mode!=GameMode.Daily)Progress.streak=0;SaveCurrentRun();SaveStore.Save(Progress);Play("result_fail",.6f);}
 
         void RequestRewardedContinue()
         {
@@ -581,12 +650,12 @@ namespace DrawArrow
                 tray.Colors.Clear();
                 if (Arrows.Remaining == 0) Win();
             }
-            SaveDailyRuntime();
+            SaveCurrentRun();
         }
         void Notify(string text){toast=text;toastUntil=Time.unscaledTime+3;}
         void RecordArrowUndo(int arrow, bool rotation = false)
         {
-            history.Push(new UndoState{arrow=arrow,rotation=rotation,colors=new List<int>(tray.Colors),
+            history.Push(new ArrowRunMove{arrow=arrow,rotation=rotation,colors=new List<int>(tray.Colors),
                 hearts=hearts,moves=moves,urgent=urgentIndex,deadline=countdownDeadline});
         }
 
@@ -605,6 +674,7 @@ namespace DrawArrow
             if (TeachingWorkshop && workshopTutorial == WorkshopTutorialStep.TurnArrow)
                 workshopTutorial = WorkshopTutorialStep.ClearArrow;
             Play("arrow_tap");
+            SaveCurrentRun();
         }
 
         void InvalidateWorkshopPath(int arrow)
@@ -616,6 +686,7 @@ namespace DrawArrow
 
         void Undo()
         {
+            if (HintTutorialActive) return;
             if(OneLine!=null){OneLine.Undo();hint=-1;return;}
             if(history.Count==0){Notify("No move to undo.");return;}
             var state=history.Peek();
@@ -631,6 +702,8 @@ namespace DrawArrow
                 if (Mode == GameMode.Daily) dailyRemovedArrows.Remove(state.arrow);
             }
             history.Pop();
+            pendingArrowLike = -1;
+            arrowLikeElapsed = -1;
             immobileShakeStarted.Clear();
             iceBreakStarted.Clear();
             keyUnlockStarted.Clear();
@@ -639,10 +712,22 @@ namespace DrawArrow
             hint=-1;tray.Colors.Clear();tray.Colors.AddRange(state.colors);hearts=state.hearts;moves=state.moves;urgentIndex=state.urgent;countdownDeadline=state.deadline;failed=false;flying.Clear();blockedFlights.Clear();Play("arrow_tap");
             dotGlowEnd.Clear();
             tracedGridDots.Clear();
-            SaveDailyRuntime();
+            SaveCurrentRun();
         }
         void Hint()
         {
+            if (!HintAvailable) return;
+            if (HintTutorialActive)
+            {
+                if (!HintTutorialAwaitingClick || paused || hintTutorialSuspended || ArrowsAreAppearing ||
+                    hardLevelClearRate != 0 || ads && ads.Blocking) return;
+                int target = KeyTutorialPending && Arrows.CanExit(keyTutorialKey) ? keyTutorialKey : FindHint();
+                if (target < 0) return;
+                CancelArrowPress();
+                ApplyHint(target);
+                hintTutorialRevealRemaining = 2f;
+                return;
+            }
             if(!CanInteract)return;
             if(Links!=null){Notify("Connect two matching dots. Draw around the other paths.");return;}
             int found=FindHint();
@@ -701,11 +786,16 @@ namespace DrawArrow
         }
         void OnApplicationPause(bool isPaused)
         {
+            hintTutorialSuspended = isPaused;
             if (isPaused) CancelArrowPress();
-            else ClaimCupLoginRewards();
-            SaveDailyRuntime();
+            else
+            {
+                ClaimCupLoginRewards();
+                if (!string.IsNullOrEmpty(Application.cloudProjectId)) _ = SyncRankingAsync(RankingCategory.Streak);
+            }
+            SaveCurrentRun();
             if (Progress != null) SaveStore.Save(Progress);
         }
-        void OnApplicationQuit(){SaveDailyRuntime();if(Progress!=null)SaveStore.Save(Progress);}
+        void OnApplicationQuit(){SaveCurrentRun();if(Progress!=null)SaveStore.Save(Progress);}
     }
 }

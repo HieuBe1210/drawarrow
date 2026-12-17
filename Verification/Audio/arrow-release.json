@@ -1,12 +1,12 @@
 {
   "file": "Assets/Resources/Audio/arrow_release.wav",
   "originalSynthesis": true,
-  "duration": 0.16498866213151928,
+  "duration": 0.07501133786848073,
   "sampleRate": 44100,
   "channels": 1,
-  "peak": 0.3,
-  "rms": 0.06562926436629285,
+  "peak": 0.18,
+  "rms": 0.03680255472726266,
   "clippedSamples": 0,
-  "referenceFamily": "arrow_sfx_gp_arrowwhoosh (timing and function)",
+  "character": "Short soft tonal tick, no noise or air tail; layered with arrow_click",
   "cue": "arrow_out_soft"
 }

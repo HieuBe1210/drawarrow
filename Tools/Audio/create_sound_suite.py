@@ -3,6 +3,9 @@ No samples from the reference recordings are copied into the generated clips.
 """
 from pathlib import Path
 import math, random, wave, struct, json, html, uuid, collections, argparse
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument('--audio-only', action='store_true', help='Generate clips without the external reference audit.')
+args = parser.parse_args()
 ROOT=Path(__file__).resolve().parents[2]
 REF=Path('/Users/alphasoft/Documents/ChatGPT/arrow/GOGO-Blast-1.4.7-sounds')
 OUT=ROOT/'Assets/Resources/Audio/Designed'; OUT.mkdir(parents=True,exist_ok=True)
@@ -58,11 +61,15 @@ for index,(cue,reference,trigger,kind,duration,notes) in enumerate(SPECS):
   elif kind=='error':
    phase+=2*math.pi*(210-95*u)/rate
    data[i]=min(1,t/.004)*math.exp(-t*16)*(1-u)**2*(math.sin(phase)+.13*math.sin(phase*2.9))
-  elif kind in ('burst','ice'):
-   env=min(1,t/.002)*math.exp(-t*(12 if kind=='burst' else 20))*(1-u)**2
-   data[i]=env*(noise*.5+low*.3+math.sin(2*math.pi*(140 if kind=='burst' else 2800)*t)*.1)
+  elif kind=='burst':
+   # Rounded confetti rustle: soften the attack, filter the hiss and omit the bass bang.
+   env=math.sin(math.pi*.5*min(1,t/.018))**2*math.exp(-t*10)*(1-u)**2
+   data[i]=env*(low*.9+noise*.04)
+  elif kind=='ice':
+   env=min(1,t/.002)*math.exp(-t*20)*(1-u)**2
+   data[i]=env*(noise*.5+low*.3+math.sin(2*math.pi*2800*t)*.1)
   elif kind=='unlock':data[i]+=(low*.25)*math.exp(-t*45)*min(1,t/.002)
- peak=max(abs(v) for v in data);gain=(.32 if kind in ('burst','ice') else .28)/peak
+ peak=max(abs(v) for v in data);gain=(.22 if kind=='burst' else .32 if kind=='ice' else .28)/peak
  data=[v*gain for v in data];data[0]=data[-1]=0
  path=OUT/(cue+'.wav')
  with wave.open(str(path),'wb') as w:
@@ -72,6 +79,16 @@ for index,(cue,reference,trigger,kind,duration,notes) in enumerate(SPECS):
  manifest.append(dict(cue=cue,reference=reference,trigger=trigger,file=str(path.relative_to(ROOT)),duration=n/rate,peak=max(map(abs,data)),rms=math.sqrt(sum(v*v for v in data)/n),clippedSamples=sum(abs(v)>=1 for v in data)))
 folder=Path(str(OUT)+'.meta')
 if not folder.exists():folder.write_text('fileFormatVersion: 2\nguid: '+uuid.uuid4().hex+'\nfolderAsset: yes\n')
+if args.audio_only:
+ report=REPORT/'sound-application-map.json'
+ if report.exists():
+  audit=json.loads(report.read_text())
+  generated={sound['cue']:sound for sound in manifest}
+  for sound in audit['newSounds']:
+   if sound['cue'] in generated: sound.update(generated[sound['cue']])
+  report.write_text(json.dumps(audit,ensure_ascii=False,indent=2))
+ print(json.dumps({'generatedCues':len(manifest)}))
+ raise SystemExit(0)
 source=json.loads((REF/'sound-map.json').read_text())
 byref={s['reference']:s for s in manifest}
 # Families share a new cue only where they describe the same existing action.

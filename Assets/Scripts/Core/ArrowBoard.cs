@@ -359,6 +359,21 @@ namespace DrawArrow
         }
         // Each successful removal melts one layer. Restoring an arrow reverses that removal.
         public int IceCount(int i) => Mathf.Max(0, initialIce[i] - (TargetCount - Remaining));
+        internal int[] CaptureIcePlacement() => (int[])initialIce.Clone();
+
+        internal bool RestoreIcePlacement(int[] placement)
+        {
+            if (placement == null || placement.Length != initialIce.Length || Remaining != TargetCount) return false;
+            // A restart may relocate ice, but must preserve the level's layer counts.
+            var expected = (int[])initialIce.Clone();
+            var actual = (int[])placement.Clone();
+            Array.Sort(expected);
+            Array.Sort(actual);
+            for (int i = 0; i < actual.Length; i++)
+                if (actual[i] != expected[i] || (placement[i] > 0 && Level.arrows[i].KeyID > 0)) return false;
+            Array.Copy(placement, initialIce, initialIce.Length);
+            return true;
+        }
         public bool IceJustBroke(int i) => Active[i] && initialIce[i] > 0 &&
             initialIce[i] == TargetCount - Remaining;
 

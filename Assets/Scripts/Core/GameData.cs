@@ -92,11 +92,13 @@ namespace DrawArrow
         }
         public int freeHints=3,hintEconomyVersion=2;
         public bool noAdsBundleHintsGranted;
+        public bool hintTutorialCompleted;
         public bool sound = true, vibration = true, dark,hasStartedGame; public string lastDaily = "";
         public List<string> dailyWins = new List<string>();
         public List<DailyTime> dailyTimes = new List<DailyTime>();
         public List<string> dailyEntered = new List<string>();
         public List<DailyRunState> dailyRuns = new List<DailyRunState>();
+        public List<ArrowRunState> arrowRuns = new List<ArrowRunState>();
         public DailyWinData dailyWin = new DailyWinData();
         public byte[] classicBestStars = new byte[CircuitLevels.MainSetCount];
         public List<StarRaceWeek> starRaceWeeks = new List<StarRaceWeek>();
@@ -112,7 +114,7 @@ namespace DrawArrow
     {
         public string monday;
         public int stars;
-        public bool botCupEntered, rewardClaimed;
+        public bool rewardClaimed;
         public int rewardRank, rewardHints;
     }
 
@@ -136,7 +138,6 @@ namespace DrawArrow
                 week = new StarRaceWeek { monday = key };
                 progress.starRaceWeeks.Add(week);
             }
-            week.botCupEntered = true;
             int previousStars = week.stars;
             week.stars += improvement;
             int reward = 0;
