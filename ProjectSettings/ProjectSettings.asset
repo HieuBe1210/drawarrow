@@ -13,7 +13,7 @@ PlayerSettings:
   useOnDemandResources: 0
   accelerometerFrequency: 60
   companyName: Deneb Studio
-  productName: Arrow Tidy
+  productName: Tidy Arrow
   defaultCursor: {fileID: 0}
   cursorHotspot: {x: 0, y: 0}
   m_SplashScreenBackgroundColor: {r: 0.12156863, g: 0.12156863, b: 0.1254902, a: 1}
@@ -893,7 +893,7 @@ PlayerSettings:
   cloudProjectId: 565bc2a0-848b-4387-b0a8-b0d99fd5599d
   framebufferDepthMemorylessMode: 0
   qualitySettingsNames: []
-  projectName: Arrow Tidy
+  projectName: Tidy Arrow
   organizationId: ngoalong
   cloudEnabled: 0
   legacyClampBlendShapeWeights: 0

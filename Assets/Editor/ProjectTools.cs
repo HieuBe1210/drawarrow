@@ -16,7 +16,7 @@ namespace DrawArrow.Editor
         public static void Prepare()
         {
             Directory.CreateDirectory("Assets/Scenes");
-            PlayerSettings.companyName="Draw Arrow Studio";PlayerSettings.productName="Arrow Tidy";
+            PlayerSettings.companyName="Draw Arrow Studio";PlayerSettings.productName="Tidy Arrow";
             PlayerSettings.defaultScreenWidth=540;PlayerSettings.defaultScreenHeight=960;
             PlayerSettings.fullScreenMode=FullScreenMode.Windowed;PlayerSettings.resizableWindow=true;
             PlayerSettings.defaultInterfaceOrientation=UIOrientation.Portrait;
