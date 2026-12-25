@@ -31,6 +31,10 @@ namespace DrawArrow
         Rect popupSafeArea, popupArea;
         float dailyCalendarScale;
         int popupScreenWidth, popupScreenHeight;
+        // The ad slot is measured once during startup and remains part of the
+        // layout even when the banner is hidden, loading, or unavailable.
+        bool fixedAdLayoutReady;
+        float fixedBannerInset;
         Page displayedPage;
         int gameScreenVersion, displayedGameVersion;
         bool hasDisplayedPage;
@@ -173,8 +177,8 @@ namespace DrawArrow
                 if (victoryPhase == VictoryPhase.CupRank) return Overlay.CupRank;
                 if (hardLevelClearRate != 0) return Overlay.HardLevel;
                 if (WinPopupVisible)
-                    return dailyWinJustEarned ? Overlay.DailyWin :
-                        newlyUnlockedFeatureLevel != 0 ? Overlay.Unlock :
+                    return newlyUnlockedFeatureLevel != 0 ? Overlay.Unlock :
+                        dailyWinJustEarned ? Overlay.DailyWin :
                         rateUsPending ? Overlay.RateUs : Overlay.Win;
                 if (failed) return Overlay.Loss;
                 if (paused) return Overlay.Pause;
@@ -186,12 +190,17 @@ namespace DrawArrow
         {
             var safe = Screen.safeArea;
             if (safe.width <= 0 || safe.height <= 0) safe = new Rect(0, 0, Screen.width, Screen.height);
+            if (!fixedAdLayoutReady)
+            {
+                fixedBannerInset = Mathf.Min(AdsController.PopupBannerHeight(safe), safe.height * .3f);
+                fixedAdLayoutReady = true;
+            }
             if (popupScreenWidth == Screen.width && popupScreenHeight == Screen.height && popupSafeArea == safe)
                 return;
             popupScreenWidth = Screen.width;
             popupScreenHeight = Screen.height;
             popupSafeArea = safe;
-            safe.yMin += Mathf.Min(AdsController.PopupBannerHeight(safe), safe.height * .3f);
+            safe.yMin += fixedBannerInset;
             // The calendar originally shared Home's 1080 x 1920 design scale.
             dailyCalendarScale = Mathf.Min(safe.width / Width, safe.height / Height);
             popupArea = CenteredPopupArea(safe);
@@ -344,13 +353,12 @@ namespace DrawArrow
 
         Rect AdsSafeArea(bool deviceSafeArea)
         {
-            // The store hides ad views while open. Keep their previous layout
-            // space so the Home screen behind the popup does not jump.
-            bool keepHomeInsets = page == Page.Home && noAdsOfferOpen;
-            float top = keepHomeInsets ? noAdsHomeTopInset : ads ? ads.TopInset : 0;
-            float bottom = keepHomeInsets ? noAdsHomeBottomInset : ads ? ads.BottomInset : 0;
-            var area = deviceSafeArea || top > 0 || bottom > 0
-                ? Screen.safeArea : new Rect(0, 0, Screen.width, Screen.height);
+            // Reserve the startup-measured ad slot permanently. Ad SDK state
+            // must never move the Home, Game, or popup content after startup.
+            var area = deviceSafeArea ? Screen.safeArea : new Rect(0, 0, Screen.width, Screen.height);
+            float top = 0;
+            float bottom = fixedAdLayoutReady ? fixedBannerInset :
+                Mathf.Min(AdsController.PopupBannerHeight(area), area.height * .3f);
             area.yMax -= Mathf.Clamp(top, 0, area.height * .5f);
             area.yMin += Mathf.Clamp(bottom, 0, area.height * .5f);
             return area;
@@ -2193,6 +2201,7 @@ namespace DrawArrow
             var (name, description, color) = feature switch
             {
                 FeatureUnlocks.StarRaceLevel => ("Arrow Gold", "Collect golden arrows and win Classic levels to climb the weekly leaderboard.", StarRaceAccent),
+                FeatureUnlocks.DailyWinFeatureLevel => ("Daily Win", "Win once a day, grow your streak and collect daily rewards.", CircuitStyle.Accent),
                 FeatureUnlocks.DailyLevel => ("Daily Challenge", "Choose a day, finish its puzzle and collect a cup for every complete month.", CircuitStyle.Accent),
                 _ => ("More Games", "Try new ways to play in Arrow Switch, Workshop and Chameleon.", CircuitStyle.Teal)
             };
@@ -2204,6 +2213,7 @@ namespace DrawArrow
             var iconCenter = new Vector2(panel.center.x, panel.y + 127);
             Ink.Card(new Rect(iconCenter.x - 143, iconCenter.y - 98, 286, 196), color, 29);
             if (feature == FeatureUnlocks.StarRaceLevel) DrawStarRaceTrophy(iconCenter, color);
+            else if (feature == FeatureUnlocks.DailyWinFeatureLevel) DrawDailyWinCrownFire(new Rect(iconCenter.x - 58, iconCenter.y - 48, 116, 96));
             else if (feature == FeatureUnlocks.DailyLevel) DrawHomeDeskCalendar(iconCenter, color, Color.white);
             else
             {
@@ -2221,7 +2231,8 @@ namespace DrawArrow
             if (CircuitStyle.Button(new Rect(panel.x + 100, panel.y + 535, 640, 98), "Go", color, 43))
             {
                 newlyUnlockedFeatureLevel = 0;
-                if (feature == FeatureUnlocks.DailyLevel) { ReturnHome(); OpenDailyChallenge(); }
+                if (feature == FeatureUnlocks.DailyWinFeatureLevel) { ReturnHome(); OpenDailyWin(); }
+                else if (feature == FeatureUnlocks.DailyLevel) { ReturnHome(); OpenDailyChallenge(); }
                 else
                 {
                     ReturnHome();

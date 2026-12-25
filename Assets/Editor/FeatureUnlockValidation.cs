@@ -22,7 +22,7 @@ namespace DrawArrow.Editor
             FeatureUnlocks.RecordMainWin(progress,10);
             Check(FeatureUnlocks.StarRaceUnlocked(progress)&&!FeatureUnlocks.MoreGamesUnlocked(progress),"Winning level 10 opens Star Race");
             FeatureUnlocks.RecordMainWin(progress,14);
-            Check(!FeatureUnlocks.MoreGamesUnlocked(progress)&&FeatureUnlocks.NewlyUnlockedLevel(progress,15)==0,"More Games unlocks silently after winning level 15");
+            Check(!FeatureUnlocks.MoreGamesUnlocked(progress)&&FeatureUnlocks.NewlyUnlockedLevel(progress,15)==FeatureUnlocks.DailyWinFeatureLevel,"Daily Win popup unlocks after winning level 15");
             FeatureUnlocks.RecordMainWin(progress,15);
             FeatureUnlocks.RecordMainWin(progress,1);
             Check(progress.mainLevelsCompleted==15,"Replaying an early level retains unlocks");
