@@ -6,9 +6,9 @@ namespace DrawArrow
     {
         public const int HintLevel=11;
         public const int StarRaceLevel=11;
-        public const int DailyLevel=7;
-        public const int DailyWinRequiredLevel = 20;
-        public static bool DailyWinUnlocked(ProgressData progress) => Completed(progress) >= DailyWinRequiredLevel;
+        public const int DailyLevel=21;
+        public const int DailyWinRequiredLevel = 16;
+        public static bool DailyWinUnlocked(ProgressData progress) => Completed(progress) >= DailyWinRequiredLevel - 1;
         public const int MoreGamesLevel=16;
         public static bool HintUnlocked(ProgressData progress)=>Completed(progress)>=HintLevel-1;
         public static bool StarRaceUnlocked(ProgressData progress)=>Completed(progress)>=StarRaceLevel-1;
@@ -18,7 +18,7 @@ namespace DrawArrow
         public static int NewlyUnlockedLevel(ProgressData progress, int wonLevel)
         {
             int nextLevel = wonLevel + 1;
-            return Completed(progress) < wonLevel && nextLevel is StarRaceLevel or DailyLevel or MoreGamesLevel
+            return Completed(progress) < wonLevel && nextLevel is StarRaceLevel or DailyLevel
                 ? nextLevel : 0;
         }
         public static void RecordMainWin(ProgressData progress,int completedLevel)

@@ -14,7 +14,7 @@ namespace DrawArrow.Editor
             var progress=new ProgressData();
             Check(!FeatureUnlocks.StarRaceUnlocked(progress)&&!FeatureUnlocks.DailyUnlocked(progress)&&!FeatureUnlocks.MoreGamesUnlocked(progress),"Fresh save locks all features");
             FeatureUnlocks.RecordMainWin(progress,5);
-            Check(!FeatureUnlocks.DailyUnlocked(progress)&&FeatureUnlocks.NewlyUnlockedLevel(progress,6)==7,"Daily unlocks after winning level 6");
+            Check(!FeatureUnlocks.DailyUnlocked(progress)&&FeatureUnlocks.NewlyUnlockedLevel(progress,20)==21,"Daily unlocks after winning level 20");
             FeatureUnlocks.RecordMainWin(progress,6);
             Check(FeatureUnlocks.DailyUnlocked(progress)&&!FeatureUnlocks.StarRaceUnlocked(progress),"Winning level 6 opens Daily only");
             FeatureUnlocks.RecordMainWin(progress,9);
@@ -22,7 +22,7 @@ namespace DrawArrow.Editor
             FeatureUnlocks.RecordMainWin(progress,10);
             Check(FeatureUnlocks.StarRaceUnlocked(progress)&&!FeatureUnlocks.MoreGamesUnlocked(progress),"Winning level 10 opens Star Race");
             FeatureUnlocks.RecordMainWin(progress,14);
-            Check(!FeatureUnlocks.MoreGamesUnlocked(progress)&&FeatureUnlocks.NewlyUnlockedLevel(progress,15)==16,"More Games unlocks after winning level 15");
+            Check(!FeatureUnlocks.MoreGamesUnlocked(progress)&&FeatureUnlocks.NewlyUnlockedLevel(progress,15)==0,"More Games unlocks silently after winning level 15");
             FeatureUnlocks.RecordMainWin(progress,15);
             FeatureUnlocks.RecordMainWin(progress,1);
             Check(progress.mainLevelsCompleted==15,"Replaying an early level retains unlocks");

@@ -833,7 +833,7 @@ namespace DrawArrow
                 Progress.coins += 50 + hearts * 10;
             }
             bool unlockingDailyWin = Mode == GameMode.Classic && !FeatureUnlocks.DailyWinUnlocked(Progress) &&
-                LevelIndex + 1 >= FeatureUnlocks.DailyWinRequiredLevel;
+                LevelIndex + 1 >= FeatureUnlocks.DailyWinRequiredLevel - 1;
             if(Mode==GameMode.Classic)
             {
                 newlyUnlockedFeatureLevel = FeatureUnlocks.NewlyUnlockedLevel(Progress, LevelIndex + 1);

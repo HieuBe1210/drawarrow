@@ -23,7 +23,7 @@ namespace DrawArrow
                 DrawDailyWinCrown(new Rect(rect.x + 20, rect.y + 22, 72, 60), CircuitStyle.ControlInk);
                 Ink.TextAt(new Rect(rect.x + 112, rect.y, 270, rect.height), "Daily Win", 32, FG, TextAnchor.MiddleLeft, true);
                 Ink.TextAt(new Rect(rect.x + 382, rect.y, rect.width - 410, rect.height),
-                    $"Beat Level {FeatureUnlocks.DailyWinRequiredLevel} to unlock", 28, CircuitStyle.ControlInk, TextAnchor.MiddleRight);
+                    $"Beat Level {FeatureUnlocks.DailyWinRequiredLevel - 1} to unlock", 28, CircuitStyle.ControlInk, TextAnchor.MiddleRight);
                 return;
             }
             var now = DateTime.UtcNow;
