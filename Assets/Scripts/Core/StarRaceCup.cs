@@ -25,7 +25,9 @@ namespace DrawArrow
             // SDK archive dates are UTC even when a serializer leaves Kind unspecified.
             if (archiveStart.Kind == DateTimeKind.Local) archiveStart = archiveStart.ToUniversalTime();
             if (archiveEnd.Kind == DateTimeKind.Local) archiveEnd = archiveEnd.ToUniversalTime();
-            return archiveStart == start && archiveEnd == start.AddDays(7);
+            // Unity records actual reset times within the scheduled Monday UTC hour.
+            return archiveStart.Date == start && archiveStart.Hour == 0 &&
+                archiveEnd.Date == start.AddDays(7) && archiveEnd.Hour == 0;
         }
 
         // finalRank must come from the player's entry in the matching archived leaderboard.

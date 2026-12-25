@@ -52,7 +52,7 @@ namespace DrawArrow
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Bootstrap()
         {
-            var host = new GameObject("Arrow Tidy Reminders");
+            var host = new GameObject("Tidy Arrow Reminders");
             DontDestroyOnLoad(host);
             host.AddComponent<ReminderNotifications>();
         }
@@ -67,14 +67,14 @@ namespace DrawArrow
             messages = asset == null ? null : JsonUtility.FromJson<Catalog>(asset.text)?.messages;
             if (messages == null || messages.Length != 90)
             {
-                Debug.LogError("Arrow Tidy needs all 90 reminder messages.");
+                Debug.LogError("Tidy Arrow needs all 90 reminder messages.");
                 yield break;
             }
 
             var args = NotificationCenterArgs.Default;
             args.AndroidChannelId = "arrow_tidy_reminders";
-            args.AndroidChannelName = "Arrow Tidy";
-            args.AndroidChannelDescription = "Lời nhắc chơi Arrow Tidy";
+            args.AndroidChannelName = "Tidy Arrow";
+            args.AndroidChannelDescription = "Lời nhắc chơi Tidy Arrow";
             NotificationCenter.Initialize(args);
 
             if (!PlayerPrefs.HasKey(PermissionAskedKey))
@@ -188,19 +188,34 @@ namespace DrawArrow
         }
 
 #if DEVELOPMENT_BUILD
+        const int TestId = FirstNotificationId - 1;
+
+        internal void ResetTestData()
+        {
+            if (ready)
+            {
+                NotificationCenter.CancelScheduledNotification(TestId);
+                foreach (long ticks in state.pending)
+                    NotificationCenter.CancelScheduledNotification(NotificationId(ticks));
+            }
+            state = new ReminderState();
+            var now = DateTime.Now;
+            RecordVisit(now);
+            if (ready) RefreshPlan(now);
+        }
+
         internal string ScheduleTest()
         {
             if (!ready)
                 return "Hãy cấp quyền thông báo rồi thử lại.";
             if (!CanPostNotifications())
-                return "Hãy bật thông báo Arrow Tidy trong Cài đặt của máy.";
+                return "Hãy bật thông báo Tidy Arrow trong Cài đặt của máy.";
 
-            const int testId = FirstNotificationId - 1;
-            NotificationCenter.CancelScheduledNotification(testId);
+            NotificationCenter.CancelScheduledNotification(TestId);
             NotificationCenter.ScheduleNotification(new Notification
             {
-                Identifier = testId,
-                Title = "🏹 Arrow Tidy",
+                Identifier = TestId,
+                Title = "🏹 Tidy Arrow",
                 Text = "Đây là thông báo thử từ Test tools.",
                 ShowInForeground = true
             }, new NotificationIntervalSchedule(TimeSpan.FromSeconds(3)));

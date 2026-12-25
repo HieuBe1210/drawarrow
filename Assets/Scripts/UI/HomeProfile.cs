@@ -1,14 +1,11 @@
-using System.Text;
 using UnityEngine;
 
 namespace DrawArrow
 {
     public sealed partial class GameApp
     {
-        const int ProfileNameLimit = 24;
-        const int AvatarColumns = 4;
-        const int VisibleAvatarRows = 2;
-        const float AvatarRowHeight = 174;
+        int avatarColumns = 4, visibleAvatarRows;
+        const float AvatarRowHeight = 200;
         const string ProfileNameControl = "ProfileName";
         static readonly string[] AvatarColors = new string[ProgressData.ProfileAvatarCount]
         {
@@ -27,13 +24,42 @@ namespace DrawArrow
         float avatarScroll, avatarScrollTarget, avatarScrollStart, avatarScrollVelocity;
         bool avatarScrollTracking, avatarDragging;
         int avatarScrollFrame = -1;
-        static int AvatarMaxScrollRow =>
-            Mathf.Max(0, (AvatarColors.Length + AvatarColumns - 1) / AvatarColumns - VisibleAvatarRows);
+        int AvatarRowCount => (AvatarColors.Length + avatarColumns - 1) / avatarColumns;
+
+        static void DrawFramedAvatar(Rect rect, int index)
+        {
+            float rim = rect.width * .065f;
+            float radius = rect.width * .21f;
+            Rect Expand(float amount) => Rect.MinMaxRect(rect.xMin - amount, rect.yMin - amount,
+                rect.xMax + amount, rect.yMax + amount);
+            var shadow = Expand(rim);
+            shadow.y += rim * .55f;
+            Ink.Card(shadow, Ink.WithAlpha(Color.black, .18f), radius + rim);
+            Ink.Card(Expand(rim), CircuitStyle.Beige ? Ink.Hex("996436") : CircuitStyle.Accent, radius + rim);
+            float inner = rim * .57f;
+            Ink.Card(Expand(inner), CircuitStyle.Beige ? Ink.Hex("FFE3AC") : CircuitStyle.Panel, radius + inner);
+            DrawProfileAvatar(rect, index);
+        }
+
+        static void DrawInsetNameFrame(Rect rect)
+        {
+            bool night = CircuitStyle.Theme == 2;
+            var fill = CircuitStyle.Beige ? Ink.Hex("EBDABF") :
+                Color.Lerp(CircuitStyle.Background, Color.black, night ? .24f : .07f);
+            float radius = rect.height * .28f;
+            // Light lower lip and shadow inside the top edge.
+            Ink.Card(rect, Color.Lerp(CircuitStyle.Panel, Color.white, night ? .16f : .72f), radius);
+            Ink.Card(new Rect(rect.x, rect.y, rect.width, rect.height - 4),
+                Color.Lerp(fill, Color.black, night ? .6f : .23f), radius);
+            Ink.Card(new Rect(rect.x + 2, rect.y + 4, rect.width - 4, rect.height - 9),
+                Color.Lerp(fill, Color.black, .09f), radius - 2);
+            Ink.Card(new Rect(rect.x + 4, rect.y + 8, rect.width - 8, rect.height - 14), fill, radius - 4);
+        }
 
         bool DrawHomeAvatar(Rect rect)
         {
             var matrix = Ink.BeginButtonVisual(rect);
-            DrawProfileAvatar(rect, Progress.avatarIndex);
+            DrawFramedAvatar(rect, Progress.avatarIndex);
             GUI.matrix = matrix;
             return Ink.HitButton(rect, new GUIContent(string.Empty, "Profile"), GUIStyle.none);
         }
@@ -42,8 +68,7 @@ namespace DrawArrow
         {
             draftProfileName = string.IsNullOrWhiteSpace(Progress.playerName) ? "Player" : Progress.playerName;
             draftAvatar = Mathf.Clamp(Progress.avatarIndex, 0, AvatarColors.Length - 1);
-            int selectedRow = draftAvatar / AvatarColumns;
-            avatarScroll = avatarScrollTarget = Mathf.Clamp(selectedRow - VisibleAvatarRows + 1, 0, AvatarMaxScrollRow) * AvatarRowHeight;
+            visibleAvatarRows = 0;
             avatarScrollVelocity = 0;
             avatarScrollTracking = avatarDragging = false;
             profileError = "";
@@ -62,39 +87,64 @@ namespace DrawArrow
             GUI.matrix = Matrix4x4.identity;
             Ink.Rect(new Rect(0, 0, Screen.width, Screen.height), new Color(0, 0, 0, .58f * overlayShadeOpacity));
             GUI.matrix = homeMatrix;
-            var panel = new Rect(115, 425, 850, 1070);
+            var panel = overlayPanel;
             GUI.enabled = !renameOpen;
             CircuitStyle.RaisedCard(panel, CircuitStyle.Panel, 42);
-            Ink.TextAt(new Rect(160, 464, 760, 87), "Profile", 65, FG, TextAnchor.MiddleCenter, true);
+            int previousColumns = avatarColumns;
+            avatarColumns = Mathf.Clamp(Mathf.FloorToInt((panel.width - 108) / 200), 4, 8);
+            int rows = Mathf.Clamp(Mathf.FloorToInt((panel.height - 540) / AvatarRowHeight), 2, AvatarRowCount);
+            if (rows != visibleAvatarRows || previousColumns != avatarColumns)
+            {
+                visibleAvatarRows = rows;
+                int firstRow = Mathf.Clamp(draftAvatar / avatarColumns - rows + 1, 0, AvatarRowCount - rows);
+                avatarScroll = avatarScrollTarget = firstRow * AvatarRowHeight;
+                avatarScrollVelocity = 0;
+                avatarScrollTracking = avatarDragging = false;
+            }
+            float extra = panel.height - 540 - rows * AvatarRowHeight;
+            float left = panel.x + 42;
+            float contentWidth = panel.width - 84;
+            float infoTop = panel.y + 116 + extra * .25f;
+            Ink.TextAt(new Rect(left, panel.y + 12 + extra * .1f, contentWidth, 92),
+                "Profile", 74, FG, TextAnchor.MiddleCenter, true);
 
-            DrawProfileAvatar(new Rect(176, 605, 130, 130), draftAvatar);
-            Ink.TextAt(new Rect(333, 590, 555, 49), "Name", 29, FG);
-            var nameRect = new Rect(333, 643, 555, 86);
-            Ink.Card(nameRect, CircuitStyle.Background, 16);
-            var input = new Rect(nameRect.x + 20, nameRect.y, nameRect.width - 174, nameRect.height);
-            Ink.TextAt(input, NormalizeProfileName(draftProfileName), 36, FG, TextAnchor.MiddleLeft);
+            DrawFramedAvatar(new Rect(left, infoTop, 166, 166), draftAvatar);
+            Ink.TextAt(new Rect(left + 192, infoTop, contentWidth - 192, 52), "Name", 36, FG);
+            var nameRect = new Rect(left + 192, infoTop + 58, contentWidth - 192, 108);
+            DrawInsetNameFrame(nameRect);
+            var input = new Rect(nameRect.x + 20, nameRect.y, nameRect.width - 204, nameRect.height);
+            Ink.TextAt(input, ProfileNames.Normalize(draftProfileName), 44, FG, TextAnchor.MiddleLeft);
             bool tapName = Ink.HitButton(input, new GUIContent(string.Empty, "Change name"), GUIStyle.none);
-            bool tapEdit = Ink.Button(new Rect(nameRect.xMax - 145, nameRect.y + 12, 130, 62), "Edit",
-                CircuitStyle.Accent, Color.white, 25);
+            bool tapEdit = Ink.Button(new Rect(nameRect.xMax - 170, nameRect.y + 12, 156, 84), "Edit",
+                CircuitStyle.Accent, Color.white, 33);
             if (tapName || tapEdit)
             {
                 OpenProfileRename();
                 GUI.enabled = false;
             }
 
-            Ink.TextAt(new Rect(176, 815, 710, 55), "Avatar", 33, FG, TextAnchor.MiddleLeft, true);
-            DrawProfileAvatarPicker(new Rect(164, 884, 752, 350));
+            float gridTop = panel.y + 356 + extra * .58f;
+            Ink.TextAt(new Rect(left, gridTop - 62, contentWidth, 56), "Avatar", 40, FG, TextAnchor.MiddleLeft, true);
+            DrawProfileAvatarPicker(new Rect(left, gridTop, contentWidth, rows * AvatarRowHeight));
 
+            float buttonTop = panel.yMax - 136 - extra * .15f;
             if (!string.IsNullOrEmpty(profileError))
-                Ink.TextAt(new Rect(176, 1298, 728, 44), profileError, 25, Ink.Red, TextAnchor.MiddleCenter);
-            bool cancel = Ink.Button(new Rect(176, 1354, 230, 88), "Cancel", CircuitStyle.Background, FG, 34);
-            bool save = Ink.Button(new Rect(430, 1354, 474, 88), "Save", CircuitStyle.Accent, Color.white, 40);
+                Ink.TextAt(new Rect(left, buttonTop - 46, contentWidth, 44), profileError, 28, Ink.Red, TextAnchor.MiddleCenter);
+            bool cancel = Ink.Button(new Rect(left, buttonTop, 276, 108), "Cancel", CircuitStyle.Background, FG, 40);
+            bool save = Ink.Button(new Rect(left + 300, buttonTop, contentWidth - 300, 108), "Save", CircuitStyle.Accent, Color.white, 47);
             GUI.enabled = true;
             if (renameOpen)
             {
+                var profileMatrix = GUI.matrix;
+                float renameFit = Mathf.Min(gameViewport.width / (780 + 2 * PopupMargin),
+                    gameViewport.height / (440 + 2 * PopupMargin));
+                GUI.matrix = profileMatrix * Matrix4x4.TRS(gameViewport.center,
+                    Quaternion.identity, new Vector3(renameFit, renameFit, 1)) *
+                    Matrix4x4.Translate(new Vector3(-540, -555, 0));
                 DrawOverlayEntry(DrawProfileRename,
                     Mathf.Clamp01((Time.unscaledTime - renameStartedAt) / ScreenTransitionDuration),
                     pivot: new Vector2(540, 555));
+                GUI.matrix = profileMatrix;
                 return;
             }
             if (cancel)
@@ -104,7 +154,7 @@ namespace DrawArrow
             }
             if (!save) return;
 
-            string name = NormalizeProfileName(draftProfileName);
+            string name = ProfileNames.Normalize(draftProfileName);
             if (name.Length == 0)
             {
                 profileError = "Enter a name to save your profile.";
@@ -118,7 +168,7 @@ namespace DrawArrow
 
         void DrawProfileAvatarPicker(Rect viewport)
         {
-            float maxScroll = AvatarMaxScrollRow * AvatarRowHeight;
+            float maxScroll = (AvatarRowCount - visibleAvatarRows) * AvatarRowHeight;
             var pointer = Event.current;
             if (GUI.enabled && pointer.type == EventType.MouseDown && pointer.button == 0 &&
                 viewport.Contains(pointer.mousePosition))
@@ -165,14 +215,16 @@ namespace DrawArrow
 
             Ink.Card(viewport, CircuitStyle.Background, 24);
             GUI.BeginGroup(viewport);
+            float columnWidth = (viewport.width - 24) / avatarColumns;
+            const float tileSize = AvatarRowHeight - 20;
             for (int i = 0; i < AvatarColors.Length; i++)
             {
-                var tile = new Rect(18 + (i % AvatarColumns) * 180, 10 + (i / AvatarColumns) * AvatarRowHeight - avatarScroll,
-                    156, 156);
+                var tile = new Rect((i % avatarColumns + .5f) * columnWidth - tileSize * .5f,
+                    10 + (i / avatarColumns) * AvatarRowHeight - avatarScroll, tileSize, tileSize);
                 var matrix = Ink.BeginButtonVisual(tile);
                 if (i == draftAvatar)
                     Ink.Card(new Rect(tile.x - 7, tile.y - 7, tile.width + 14, tile.height + 14),
-                        Ink.Hex("39B56A"), tile.width * .21f + 7);
+                        CircuitStyle.Beige ? CircuitStyle.Success : Ink.Hex("39B56A"), tile.width * .21f + 7);
                 DrawProfileAvatar(tile, i);
                 GUI.matrix = matrix;
                 if (Ink.HitButton(tile, new GUIContent(string.Empty, "Avatar " + (i + 1)), GUIStyle.none))
@@ -203,7 +255,7 @@ namespace DrawArrow
         void OpenProfileKeyboard()
         {
             profileKeyboard = TouchScreenKeyboard.Open(renameInput, TouchScreenKeyboardType.Default,
-                false, false, false, false, "Enter a new name", ProfileNameLimit);
+                false, false, false, false, "Up to 10 characters");
             focusProfileName = profileKeyboard != null;
         }
 
@@ -226,18 +278,24 @@ namespace DrawArrow
             bool submit = e.type == EventType.KeyDown && GUI.GetNameOfFocusedControl() == ProfileNameControl &&
                 (e.keyCode == KeyCode.Return || e.keyCode == KeyCode.KeypadEnter);
             if (submit) e.Use();
-            DrawOverlayShade(new Rect(0, 0, Width, Height), .40f);
+            DrawOverlayShade(.40f);
             Ink.Card(new Rect(150, 335, 780, 440), CircuitStyle.Panel, 36);
             Ink.TextAt(new Rect(188, 369, 704, 76), "Change name", 50, FG, TextAnchor.MiddleCenter, true);
             var field = new Rect(205, 466, 670, 92);
-            Ink.Card(field, CircuitStyle.Background, 16);
+            DrawInsetNameFrame(field);
             var input = new Rect(field.x + 20, field.y, field.width - 40, field.height);
             if (TouchScreenKeyboard.isSupported)
             {
                 if (profileKeyboard != null)
                 {
                     var status = profileKeyboard.status;
-                    if (status != TouchScreenKeyboard.Status.Canceled) renameInput = profileKeyboard.text;
+                    if (status != TouchScreenKeyboard.Status.Canceled)
+                    {
+                        string typed = profileKeyboard.text;
+                        renameInput = ProfileNames.Truncate(typed);
+                        if (status == TouchScreenKeyboard.Status.Visible && renameInput != typed)
+                            profileKeyboard.text = renameInput;
+                    }
                     if (focusProfileName && status == TouchScreenKeyboard.Status.Visible && profileKeyboard.canSetSelection)
                     {
                         profileKeyboard.selection = new RangeInt(renameInput.Length, 0);
@@ -266,7 +324,7 @@ namespace DrawArrow
                 profileNameStyle.normal.textColor = FG;
                 profileNameStyle.focused.textColor = FG;
                 GUI.SetNextControlName(ProfileNameControl);
-                renameInput = GUI.TextField(input, renameInput, ProfileNameLimit, profileNameStyle);
+                renameInput = ProfileNames.Truncate(GUI.TextField(input, renameInput, profileNameStyle));
                 if (focusProfileName && Event.current.type == EventType.Repaint)
                 {
                     GUI.FocusControl(ProfileNameControl);
@@ -293,7 +351,7 @@ namespace DrawArrow
         void DrawMobileRenameText(Rect input)
         {
             bool editing = profileKeyboard != null && profileKeyboard.status == TouchScreenKeyboard.Status.Visible;
-            string value = editing ? renameInput : NormalizeProfileName(renameInput);
+            string value = editing ? renameInput : ProfileNames.Normalize(renameInput);
             int cursor = editing && !focusProfileName && profileKeyboard.canGetSelection
                 ? Mathf.Clamp(profileKeyboard.selection.end, 0, value.Length) : value.Length;
             float caretX = Ink.Measure(value.Substring(0, cursor), 38).x;
@@ -309,7 +367,7 @@ namespace DrawArrow
         void ApplyProfileRename()
         {
             CloseProfileKeyboard();
-            string name = NormalizeProfileName(renameInput);
+            string name = ProfileNames.Normalize(renameInput);
             if (name.Length == 0)
             {
                 renameError = "Enter a name to continue.";
@@ -321,24 +379,11 @@ namespace DrawArrow
             CloseProfileRename();
         }
 
-        static string NormalizeProfileName(string value)
-        {
-            var name = new StringBuilder(ProfileNameLimit);
-            foreach (char character in (value ?? "").Trim())
-            {
-                if (char.IsControl(character) || character == '<' || character == '>') continue;
-                if (name.Length == ProfileNameLimit) break;
-                name.Append(character);
-            }
-            if (name.Length > 0 && char.IsHighSurrogate(name[name.Length - 1])) name.Length--;
-            return name.ToString().Trim();
-        }
-
         static void DrawProfileAvatar(Rect tile, int index)
         {
             index = Mathf.Clamp(index, 0, AvatarColors.Length - 1);
             var background = Ink.Hex(AvatarColors[index]);
-            var face = index % 2 == 0 ? Ink.Hex("FFF0CB") : Ink.Hex("ECF5F2");
+            var face = index % 2 == 0 ? Ink.Hex("FFF0CB") : CircuitStyle.Beige ? Ink.Hex("F9E0BF") : Ink.Hex("ECF5F2");
             var shadow = Color.Lerp(background, Color.black, .55f);
             Ink.Card(tile, background, tile.width * .21f);
             float unit = tile.width;

@@ -7,12 +7,16 @@ namespace DrawArrow
         internal static int Theme { get => Mathf.Clamp(PlayerPrefs.GetInt("drawarrow.artTheme", 0), 0, 2);
             set { PlayerPrefs.SetInt("drawarrow.artTheme", Mathf.Clamp(value, 0, 2)); PlayerPrefs.Save(); } }
 
+        internal static bool Beige => Theme == 0;
+        static Color Palette(string beige, string mint, string night) =>
+            Ink.Hex(Theme switch { 0 => beige, 1 => mint, _ => night });
+
         internal static Color ThemeBackground(int theme) =>
-            theme == 2 ? Ink.Hex("1B2033") : theme == 1 ? Ink.Hex("EDF4F4") : Ink.Hex("F5F4F6");
+            theme == 2 ? Ink.Hex("1B2033") : theme == 1 ? Ink.Hex("EDF4F4") : Ink.Hex("F3E9D8");
         internal static Color Background => ThemeBackground(Theme);
-        internal static Color Foreground => Theme == 2 ? Ink.Hex("F2F3FA") : Ink.Hex("252D42");
-        internal static Color Accent => Theme == 2 ? Ink.Hex("666ABC") : Ink.Hex("45488E");
-        internal static Color ArrowInk => Theme == 2 ? Ink.Hex("D5D8FA") : Ink.Hex("414580");
+        internal static Color Foreground => Palette("503923", "252D42", "F2F3FA");
+        internal static Color Accent => Palette("944A1D", "45488E", "666ABC");
+        internal static Color ArrowInk => Palette("67472D", "414580", "D5D8FA");
 
         // One stable color per material keeps neighboring paths reading as a
         // single part of the picture, rather than a patchwork of arrow shades.
@@ -35,9 +39,10 @@ namespace DrawArrow
             // These four source inks are alternating decorative shades on
             // monochrome icons. Unify them so they reveal the silhouette.
             if (rgb is 0x3C527D or 0x6275A6 or 0x6E6098 or 0x538093)
-                color = Ink.Hex("355F88");
+                color = Ink.Hex(theme == 0 ? "67472D" : "355F88");
             else if (saturation < .42f)
-                color = value >= .6f ? Ink.Hex("788B9F") : Ink.Hex("34475C");
+                color = theme == 0 ? Ink.Hex(value >= .6f ? "896644" : "513B29")
+                    : value >= .6f ? Ink.Hex("788B9F") : Ink.Hex("34475C");
             else if (hue >= .04f && hue < .14f && value < .68f)
                 color = Ink.Hex("885631");
             else
@@ -86,10 +91,14 @@ namespace DrawArrow
             float luminance = ShapeLuminance(color);
             return (Mathf.Max(luminance, background) + .05f) / (Mathf.Min(luminance, background) + .05f);
         }
-        internal static Color Panel => Theme == 2 ? Ink.Hex("292F46") : Ink.Hex("FCFBFD");
-        internal static Color SoftControl => Theme == 2 ? Ink.Hex("363D57") : Ink.Hex("E3E4EB");
-        internal static Color ControlInk => Theme == 2 ? Ink.Hex("E1E4F6") : Ink.Hex("404861");
-        internal static Color Teal => Ink.Hex("317C83");
+        internal static Color Panel => Palette("FFF9EE", "FCFBFD", "292F46");
+        internal static Color SoftControl => Palette("E9D9C1", "E3E4EB", "363D57");
+        internal static Color ControlInk => Palette("694E33", "404861", "E1E4F6");
+        internal static Color Teal => Ink.Hex(Beige ? "56673D" : "317C83");
+        internal static Color Heart => Ink.Hex(Beige ? "D45142" : "EA536A");
+        internal static Color Success => Ink.Hex("496839");
+        internal static Color TutorialShade(float opacity) => Beige
+            ? new Color(.15f, .10f, .06f, opacity) : new Color(.06f, .05f, .10f, opacity);
 
         internal static void RaisedCard(Rect rect, Color fill, float radius)
         {
@@ -125,7 +134,7 @@ namespace DrawArrow
             var color = tint ?? Foreground;
             if (name == "CommonIconHeart1")
             {
-                var heart = Ink.Hex("EA536A");
+                var heart = Heart;
                 heart.a = color.a;
                 Ink.Heart(rect, heart);
             }

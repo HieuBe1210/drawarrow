@@ -10,7 +10,7 @@ namespace DrawArrow
         DateTime dailyCalendarMonth, dailySelectedDate;
         int dailyCollectionYear;
         static readonly string[] DailyWeekdays = { "MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN" };
-        static readonly Color DailyCompleteColor = Ink.Hex("419679");
+        static Color DailyCompleteColor => CircuitStyle.Beige ? CircuitStyle.Success : Ink.Hex("419679");
 
         public void OpenDailyChallenge(DateTime? selected = null)
         {
@@ -33,8 +33,8 @@ namespace DrawArrow
 
         void DrawDailyChallenge()
         {
-            DrawOverlayShade(new Rect(0, 0, Width, Height), .48f);
-            var panel = new Rect(44, 112, 992, 1660);
+            DrawOverlayShade(.48f);
+            var panel = overlayPanel;
             Ink.Card(panel, CircuitStyle.Panel, 40);
             if (dailyCollectionOpen) DrawDailyCupCollection(panel);
             else DrawDailyCalendar(panel);

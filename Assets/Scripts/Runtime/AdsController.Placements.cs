@@ -62,6 +62,19 @@ namespace DrawArrow
         bool HasPanel() => (config.Flag("mrec_show") && config.Text("mrec_id").Trim().Length > 0) ||
             (config.Flag("native_show") && config.Text("native_id").Trim().Length > 0);
 
+        // Reserve only the bottom banner, independently of loading and visibility.
+        internal static float PopupBannerHeight(Rect safe)
+        {
+#if !UNITY_EDITOR && (UNITY_ANDROID || UNITY_IOS) && !ARROW_VIDEO_BUILD
+            int width = MobileAds.Utils.GetDeviceSafeWidth();
+            if (width > 0)
+                return width >= 320 ? 100 * safe.width / width : 0;
+#endif
+            return Screen.height * .075f;
+        }
+
+        static bool CanFitRectangle(int width, float height) => width >= 300 && height >= 650;
+
         void UpdatePlacements()
         {
             bool collapseTrigger = collapseWanted;
@@ -198,7 +211,7 @@ namespace DrawArrow
             float safeHeightDp = Screen.safeArea.height * safeWidth / Mathf.Max(1, Screen.safeArea.width);
             string id = config.Text("mrec_id").Trim();
             if (!rectangleFailed && config.Flag("mrec_show") && id.Length > 0 &&
-                safeWidth >= 300 && safeHeightDp >= 650)
+                CanFitRectangle(safeWidth, safeHeightDp))
             {
                 var view = rectangle = new BannerView(id, AdSize.MediumRectangle, AdPosition.Top);
                 view.Hide();

@@ -9,12 +9,7 @@ namespace DrawArrow
 
         void OpenDailyWin()
         {
-            if (!DailyWin.IsUnlocked(Progress, DateTime.UtcNow))
-            {
-                Notify("Daily Win opens at level 3, from your second day.");
-                return;
-            }
-            if (page != Page.Home) ReturnHome();
+            if (page != Page.Home || !FeatureUnlocks.DailyWinUnlocked(Progress)) return;
             dailyChallengeOpen = dailyCollectionOpen = moreGamesOpen = starRaceOpen = false;
             if (!dailyWinOpen) Play("daily_open", .45f);
             dailyWinOpen = true;
@@ -22,35 +17,49 @@ namespace DrawArrow
 
         void DrawDailyWinEntry(Rect rect)
         {
+            if (!FeatureUnlocks.DailyWinUnlocked(Progress))
+            {
+                Ink.Card(rect, CircuitStyle.SoftControl, 24);
+                DrawDailyWinCrown(new Rect(rect.x + 20, rect.y + 22, 72, 60), CircuitStyle.ControlInk);
+                Ink.TextAt(new Rect(rect.x + 112, rect.y, 270, rect.height), "Daily Win", 32, FG, TextAnchor.MiddleLeft, true);
+                Ink.TextAt(new Rect(rect.x + 382, rect.y, rect.width - 410, rect.height),
+                    $"Beat Level {FeatureUnlocks.DailyWinRequiredLevel} to unlock", 28, CircuitStyle.ControlInk, TextAnchor.MiddleRight);
+                return;
+            }
             var now = DateTime.UtcNow;
-            bool unlocked = DailyWin.IsUnlocked(Progress, now);
             int reward = DailyWin.AvailableHints(Progress, now);
             var matrix = Ink.BeginButtonVisual(rect, .018f);
             Ink.Card(rect, reward > 0 ? Color.Lerp(CircuitStyle.Panel, Ink.Gold, .15f) : CircuitStyle.SoftControl, 24);
-            var crownColor = unlocked ? Ink.Gold : Ink.Muted;
+            var crownColor = Ink.Gold;
             DrawDailyWinCrown(new Rect(rect.x + 20, rect.y + 10, 72, 60), crownColor);
             string streak = Progress.dailyWin.streakDays.ToString(System.Globalization.CultureInfo.InvariantCulture);
             Ink.TextAt(new Rect(rect.x + 20, rect.y + 68, 72, 28), streak,
                 Mathf.Min(26, Mathf.FloorToInt(64f / streak.Length)), crownColor, TextAnchor.MiddleCenter, true);
             Ink.TextAt(new Rect(rect.x + 112, rect.y + 9, 580, 44), "Daily Win", 32, FG, TextAnchor.MiddleLeft, true);
-            string detail = !unlocked ? "Level 3 · Available from your second day"
-                : DailyWin.WonToday(Progress, now) ? $"{Progress.dailyWin.streakDays}-day streak · Today's win complete"
+            string detail = DailyWin.WonToday(Progress, now) ? $"{Progress.dailyWin.streakDays}-day streak · Today's win complete"
                 : "Win today to keep your daily streak";
             Ink.TextAt(new Rect(rect.x + 112, rect.y + 54, 620, 37), detail, 23, FG, TextAnchor.MiddleLeft);
-            Ink.TextAt(new Rect(rect.xMax - 214, rect.y, 190, rect.height), reward > 0 ? "Claim gift" : unlocked ? "View" : "Locked",
+            Ink.TextAt(new Rect(rect.xMax - 214, rect.y, 190, rect.height), reward > 0 ? "Claim gift" : "View",
                 28, CircuitStyle.Accent, TextAnchor.MiddleRight, true);
             GUI.matrix = matrix;
             if (Ink.HitButton(rect, GUIContent.none, GUIStyle.none)) OpenDailyWin();
         }
 
+        void CloseDailyWin()
+        {
+            dailyWinOpen = false;
+            dailyWinJustEarned = false;
+        }
+
         void DrawDailyWin()
         {
+            bool beforeWin = page == Page.Game && dailyWinJustEarned;
             var now = DateTime.UtcNow;
             DailyWin.Ensure(Progress, now);
             int day = DailyWin.CycleDay(Progress), reward = DailyWin.AvailableHints(Progress, now);
             bool wonToday = DailyWin.WonToday(Progress, now);
-            DrawOverlayShade(new Rect(0, 0, Width, Height), .48f);
-            Ink.Card(new Rect(70, 190, 940, 1500), CircuitStyle.Panel, 40);
+            DrawOverlayShade(.48f);
+            Ink.Card(overlayPanel, CircuitStyle.Panel, 40);
             Ink.TextAt(new Rect(120, 228, 840, 88), "Daily Win", 62, FG, TextAnchor.MiddleCenter, true);
             Ink.TextAt(new Rect(130, 322, 820, 82), "Win once a day. Grow your streak.\nCollect seven days of gifts!", 30,
                 Ink.WithAlpha(FG, .72f), TextAnchor.MiddleCenter);
@@ -83,10 +92,16 @@ namespace DrawArrow
             {
                 if (CircuitStyle.Button(new Rect(130, 1410, 820, 102), "Claim", CircuitStyle.Accent, 39))
                 {
-                    int granted = DailyWin.ClaimAvailable(Progress, DateTime.UtcNow);
+                    int granted = DailyWin.ClaimAvailable(Progress, now);
                     SaveStore.Save(Progress);
                     if (granted > 0) Play("daily_claim", .55f);
+                    if (beforeWin) CloseDailyWin();
                 }
+            }
+            else if (beforeWin)
+            {
+                if (CircuitStyle.Button(new Rect(130, 1410, 820, 102), "Continue", CircuitStyle.Accent, 39))
+                    CloseDailyWin();
             }
             else
             {
@@ -99,7 +114,7 @@ namespace DrawArrow
             }
             Ink.TextAt(new Rect(130, 1526, 820, 45), "Resets at 00:00 UTC · Missing a day restarts the streak", 23,
                 Ink.WithAlpha(FG, .56f), TextAnchor.MiddleCenter);
-            if (Ink.Button(new Rect(340, 1584, 400, 68), "Close", CircuitStyle.SoftControl, FG, 31)) dailyWinOpen = false;
+            if (Ink.Button(new Rect(340, 1584, 400, 68), "Close", CircuitStyle.SoftControl, FG, 31)) CloseDailyWin();
         }
 
         static void DrawDailyWinCrownFire(Rect rect)

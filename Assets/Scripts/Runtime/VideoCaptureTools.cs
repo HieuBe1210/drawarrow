@@ -25,9 +25,9 @@ namespace DrawArrow
             if (!CaptureToolsAvailable || !CanInteract)
                 return;
 
-            if (Ink.Button(new Rect(290, 254, 240, 64), "Hide UI", CircuitStyle.SoftControl, CircuitStyle.ControlInk, 27))
+            if (Ink.Button(new Rect(290, GameStatsTop + 70, 240, 64), "Hide UI", CircuitStyle.SoftControl, CircuitStyle.ControlInk, 27))
                 ToggleCaptureHud();
-            if (Ink.Button(new Rect(550, 254, 240, 64), CapturePlaying ? "Stop" : "Auto Play",
+            if (Ink.Button(new Rect(550, GameStatsTop + 70, 240, 64), CapturePlaying ? "Stop" : "Auto Play",
                 CircuitStyle.SoftControl, CircuitStyle.ControlInk, 27))
                 ToggleCapturePlayback();
         }

@@ -49,7 +49,8 @@ namespace DrawArrow
                             StarRaceLeaderboardId, archive.Id), timeout.Token);
                         if (!this || !AuthenticationService.Instance.IsSignedIn ||
                             AuthenticationService.Instance.PlayerId != playerId) return;
-                        if (result.PlayerId != playerId || result.Score <= 0 || result.Rank < 0 || result.Rank == int.MaxValue) continue;
+                        if (result.PlayerId != playerId || StarRace.GoldArrows(result.Score) == 0 ||
+                            result.Rank < 0 || result.Rank == int.MaxValue) continue;
                         if (result.Version != null && (result.Version.Id != archive.Id ||
                             !StarRaceCup.MatchesWeek(week.monday, result.Version.Start, result.Version.End))) continue;
                         if (!StarRaceCup.TryClaim(Progress, week.monday, result.Rank + 1, DateTime.UtcNow, out int hints)) continue;

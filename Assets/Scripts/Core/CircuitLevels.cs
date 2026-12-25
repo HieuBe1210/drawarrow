@@ -11,6 +11,7 @@ namespace DrawArrow
         public const int FirstKeyLockLevel = 11;
         public const int ArrowSwitchLevelCount = 1000;
         public const int ArrowWorkshopLevelCount = 1000;
+        const int HardLevelMaxFrameSteps = 20;
         const int SetZeroShardSize = 200;
         const int ArrowSwitchShardSize = 100;
         const int ArrowWorkshopShardSize = 100;
@@ -102,6 +103,11 @@ namespace DrawArrow
         public static bool IsHardMainLevel(int index)
         {
             if ((uint)index >= MainSetCount) return false;
+            var level = LoadSetZero(index);
+            var frame = level.packedFitBounds;
+            float frameWidth = frame != null && frame.Length > 0 ? frame[0] : level.width - 1;
+            float frameHeight = frame != null && frame.Length > 1 ? frame[1] : level.height - 1;
+            if (Mathf.Max(frameWidth, frameHeight) <= HardLevelMaxFrameSteps) return false;
             if (classicHardFlags == null)
             {
                 // Flags follow campaign order and reflect blocking chains and initial exits.

@@ -136,9 +136,12 @@ namespace DrawArrow.Editor
                 app.Progress = SaveStore.Load();
                 app.StartDailyChallenge(dateA);
                 Check(Value<bool>(app, "failed"), "A failed unfinished day restores its retry state.");
-                Call(app, "ResumeAfterRewardedContinue");
-                Check(!Value<bool>(app, "failed") && Value<int>(app, "hearts") == 1,
-                    "Daily continue restores a playable heart and is persisted.");
+                Call(app, "RequestContinue");
+                Check(Value<bool>(app, "failed"), "Daily follows the main level ad rule when no ad is available.");
+                typeof(GameApp).GetField("continueAdPending", Private).SetValue(app, true);
+                Call(app, "FinishContinueAd", Value<int>(app, "gameScreenVersion"), true);
+                Check(!Value<bool>(app, "failed") && Value<int>(app, "hearts") == 3 && app.Arrows.Remaining == 4,
+                    "Daily rewarded continue restores three lives and keeps the board.");
                 int winsBefore = app.Progress.wins;
                 int hintsBefore = app.Progress.freeHints;
                 Call(app, "CompleteWin", true);

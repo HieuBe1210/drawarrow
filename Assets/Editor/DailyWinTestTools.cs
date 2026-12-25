@@ -27,7 +27,8 @@ namespace DrawArrow.Editor
         {
             File.WriteAllText("Library/DailyWinDay2.backup.json", JsonUtility.ToJson(progress, true));
             var yesterday = DailyChallengeProgress.DateKey(DateTime.UtcNow.Date.AddDays(-1));
-            progress.SelectedClassicIndex = Math.Max(2, progress.SelectedClassicIndex);
+            FeatureUnlocks.RecordMainWin(progress, FeatureUnlocks.DailyWinRequiredLevel);
+            progress.SelectedClassicIndex = Math.Max(FeatureUnlocks.DailyWinRequiredLevel, progress.SelectedClassicIndex);
             progress.hasStartedGame = true;
             progress.dailyWin = new DailyWinData
             {
@@ -65,7 +66,7 @@ namespace DrawArrow.Editor
                 SessionState.SetBool(Pending, false);
                 File.WriteAllText("Library/DailyWinDay2.status.json", JsonUtility.ToJson(new Status
                 {
-                    opened = true, unlocked = DailyWin.IsUnlocked(app.Progress, DateTime.UtcNow),
+                    opened = true, unlocked = opened,
                     wonToday = DailyWin.WonToday(app.Progress, DateTime.UtcNow),
                     firstSeenDate = app.Progress.dailyWin.firstSeenDate, streakDays = app.Progress.dailyWin.streakDays,
                     claimedMask = app.Progress.dailyWin.claimedMask

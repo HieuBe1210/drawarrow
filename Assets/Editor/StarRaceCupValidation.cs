@@ -107,13 +107,30 @@ namespace DrawArrow.Editor
                 "Equivalent local timestamps are normalized before matching.", ref checks);
             Check(!StarRaceCup.MatchesWeek(WeekKey, WeekStart.AddDays(-7), WeekStart),
                 "Another week's archive cannot award this week.", ref checks);
-            Check(!StarRaceCup.MatchesWeek(WeekKey, WeekStart.AddTicks(1), nextWeek),
-                "A partial archive that starts after Monday does not establish a final weekly rank.", ref checks);
+            Check(StarRaceCup.MatchesWeek(WeekKey, WeekStart.AddMinutes(19).AddSeconds(5), nextWeek.AddMinutes(52).AddSeconds(14)),
+                "Scheduled resets can finish at different minutes within the Monday UTC hour.", ref checks);
+            Check(!StarRaceCup.MatchesWeek(WeekKey, WeekStart.AddHours(1), nextWeek),
+                "An archive starting outside the scheduled hour is invalid.", ref checks);
             Check(!StarRaceCup.MatchesWeek(WeekKey, WeekStart, nextWeek.AddTicks(-1)) &&
-                !StarRaceCup.MatchesWeek(WeekKey, WeekStart, nextWeek.AddTicks(1)),
-                "An archive must end at the expected weekly reset boundary.", ref checks);
+                !StarRaceCup.MatchesWeek(WeekKey, WeekStart, nextWeek.AddHours(1)),
+                "An archive must end within the expected weekly reset hour.", ref checks);
             Check(!StarRaceCup.MatchesWeek(WeekKey, nextWeek, WeekStart),
                 "Reversed archive bounds are invalid.", ref checks);
+
+            var cupProgress = new ProgressData { mainLevelsCompleted = FeatureUnlocks.StarRaceLevel - 1 };
+            DateTime cupWin = new DateTime(2026, 12, 9, 12, 0, 0, DateTimeKind.Utc);
+            Check(StarRace.RecordClassicWin(cupProgress, 6, cupWin) == 0 &&
+                cupProgress.starRaceWeeks.Count == 1 && cupProgress.starRaceWeeks[0].stars == 6,
+                "A won level adds exactly its yellow-arrow count to the Cup score.", ref checks);
+            Check(StarRace.RecordClassicWin(cupProgress, 3, cupWin) == 0 &&
+                cupProgress.starRaceWeeks[0].stars == 9,
+                "A replay adds its entire gold arrow count.", ref checks);
+            Check(StarRace.RecordClassicWin(cupProgress, 3, cupWin) == 1 &&
+                cupProgress.starRaceWeeks[0].stars == 12,
+                "Crossing ten gold arrows awards one hint.", ref checks);
+            Check(StarRace.GoldArrows(CircuitLevels.MainSetCount * 3) == 0 &&
+                StarRace.OnlineGoldScore(0) == 0 && StarRace.GoldArrows(StarRace.OnlineGoldScore(12)) == 12,
+                "Gold scores round-trip separately from old heart scores.", ref checks);
 
             Directory.CreateDirectory("Verification");
             File.WriteAllText("Verification/star-race-cup.json", "{\"passed\":true,\"checks\":" + checks + "}");

@@ -8,7 +8,7 @@ namespace DrawArrow
     {
         const int Layer=30;GameObject root;Camera view;RenderTexture target;ArrowBoard board;
         readonly List<LineRenderer> lines=new List<LineRenderer>();readonly List<LineRenderer> heads=new List<LineRenderer>();
-        Material surface,brown,blue;Vector3 center;Rect destination;
+        Material surface,brown,hintMaterial;Vector3 center;Rect destination;
         public void Draw(Rect rect,ArrowBoard source,float yaw,float pitch,float roll,float zoom,int hint,float until)
         {
             if(board!=source)Build(source);destination=rect;
@@ -23,10 +23,12 @@ namespace DrawArrow
                 extentX=Mathf.Max(extentX,Mathf.Abs(cameraPoint.x));extentY=Mathf.Max(extentY,Mathf.Abs(cameraPoint.y));
             }
             view.orthographicSize=Mathf.Max(.1f,Mathf.Max(extentY,extentX/view.aspect))*1.05f/zoom;view.backgroundColor=CircuitStyle.Background;
+            float pulse = hint >= 0 ? GameApp.HintPulse(until - Time.unscaledTime) : 0;
+            if (pulse > 0) hintMaterial.color = GameApp.FlashColor(brown.color, pulse);
             for(int i=0;i<lines.Count;i++)
             {
                 bool active=source.Active[i]&&!source.IsMechanism(i);lines[i].enabled=active;heads[i].enabled=active;
-                var material=i==hint&&Time.unscaledTime<until?blue:brown;lines[i].sharedMaterial=material;heads[i].sharedMaterial=material;
+                var material=i==hint&&pulse > 0?hintMaterial:brown;lines[i].sharedMaterial=material;heads[i].sharedMaterial=material;
             }
             if(Event.current.type==EventType.Repaint)view.Render();GUI.DrawTexture(rect,target,ScaleMode.StretchToFill,false);
         }
@@ -45,11 +47,13 @@ namespace DrawArrow
             if (!surface)
             {
                 var shader = Resources.Load<Shader>("Circuit/BoardMaterial");
-                surface = new Material(shader) { color = Ink.Hex("E7E0FF") };
+                surface = new Material(shader);
                 surface.SetFloat("_Shade", 1);
-                brown = new Material(shader) { color = Ink.Hex("392D79") };
-                blue = new Material(shader) { color = Ink.Hex("00A991") };
+                brown = new Material(shader);
+                hintMaterial = new Material(shader);
             }
+            surface.color = CircuitStyle.Beige ? CircuitStyle.SoftControl : Ink.Hex("E7E0FF");
+            brown.color = CircuitStyle.Beige ? CircuitStyle.ArrowInk : Ink.Hex("392D79");
             root=new GameObject("Circuit 3D surface");root.layer=Layer;root.transform.position=new Vector3(5000,0,0);
             center=new Vector3((source.Level.width-1)*.5f,(source.Level.height-1)*.5f,(source.Level.depth-1)*.5f);
             var shell=new GameObject("Beveled shell");shell.layer=Layer;shell.transform.SetParent(root.transform,false);shell.AddComponent<MeshFilter>().sharedMesh=RoundedBox(center+Vector3.one*.025f,.15f);shell.AddComponent<MeshRenderer>().sharedMaterial=surface;
@@ -92,6 +96,6 @@ namespace DrawArrow
             }
             var mesh=new Mesh{name="Beveled shell"};mesh.SetVertices(vertices);mesh.SetNormals(normals);mesh.SetTriangles(triangles,0);mesh.RecalculateBounds();return mesh;
         }
-        void OnDestroy(){if(root)Destroy(root);if(view)Destroy(view.gameObject);if(target){target.Release();Destroy(target);}if(surface)Destroy(surface);if(brown)Destroy(brown);if(blue)Destroy(blue);}
+        void OnDestroy(){if(root)Destroy(root);if(view)Destroy(view.gameObject);if(target){target.Release();Destroy(target);}if(surface)Destroy(surface);if(brown)Destroy(brown);if(hintMaterial)Destroy(hintMaterial);}
     }
 }

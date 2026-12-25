@@ -5,9 +5,9 @@ namespace DrawArrow
 {
     public sealed partial class GameApp
     {
-        static readonly Color LoadingPaper = Ink.Hex("F4F2F8");
-        static readonly Color LoadingPurple = Ink.Hex("4F4ABD");
-        static readonly Color LoadingSlate = Ink.Hex("57618C");
+        static Color LoadingPaper => CircuitStyle.Beige ? CircuitStyle.Background : Ink.Hex("F4F2F8");
+        static Color LoadingAccent => CircuitStyle.Beige ? CircuitStyle.Accent : Ink.Hex("4F4ABD");
+        static Color LoadingSlate => CircuitStyle.Beige ? CircuitStyle.ControlInk : Ink.Hex("57618C");
         const float LoadingShapeHold = .42f;
         const float LoadingFlightSpeedMultiplier = .3f;
         const float LoadingFlightDuration = .16f / LoadingFlightSpeedMultiplier;
@@ -46,15 +46,15 @@ namespace DrawArrow
 
             DrawLoadingCircuit(false);
             DrawLoadingCircuit(true);
-            Ink.TextAt(new Rect(60, 338, 960, 155), "Arrow <color=#4943AC>Tidy</color>",
-                132, Ink.Hex("242944"), TextAnchor.MiddleCenter, true);
-            Ink.Arrow(new Vector2(245, 528), new Vector2(714, 528), 13, LoadingPurple);
+            Ink.TextAt(new Rect(60, 338, 960, 155), CircuitStyle.Beige ? $"Tidy <color=#{ColorUtility.ToHtmlStringRGB(LoadingAccent)}>Arrow</color>" : "Tidy <color=#4943AC>Arrow</color>",
+                132, CircuitStyle.Beige ? CircuitStyle.Foreground : Ink.Hex("242944"), TextAnchor.MiddleCenter, true);
+            Ink.Arrow(new Vector2(245, 528), new Vector2(714, 528), 13, LoadingAccent);
 
             DrawLoadingShape();
             Ink.TextAt(new Rect(120, 1340, 840, 104), "Loading…", 58,
                 LoadingSlate, TextAnchor.MiddleCenter, true);
-            Ink.Card(new Rect(138, 1478, 804, 74), Ink.Hex("DDDCE9"), 37);
-            Ink.Card(new Rect(145, 1485, 790 * Mathf.Clamp01(progress), 60), LoadingPurple, 30);
+            Ink.Card(new Rect(138, 1478, 804, 74), CircuitStyle.Beige ? CircuitStyle.SoftControl : Ink.Hex("DDDCE9"), 37);
+            Ink.Card(new Rect(145, 1485, 790 * Mathf.Clamp01(progress), 60), LoadingAccent, 30);
             GUI.matrix = previousMatrix;
         }
 
@@ -77,7 +77,7 @@ namespace DrawArrow
                 var route = new ArrowMotionPath(board.Paths[index], exit, 0);
                 float distance = BoardLayout.RayDistanceToEdge(ProjectLoadingPoint(board.Head(index)), direction, clip);
                 float travel = (distance + 24) / loadingBoardCell + route.Length;
-                var color = Color.Lerp(LoadingPurple, LoadingSlate, (index % 7) / 9f);
+                var color = Color.Lerp(LoadingAccent, LoadingSlate, (index % 7) / 9f);
                 loadingArrows.Add((route, direction, travel, color));
             }
         }
@@ -133,7 +133,7 @@ namespace DrawArrow
 
         static void DrawLoadingCircuit(bool bottom)
         {
-            var wire = Ink.Hex("DDDDEB");
+            var wire = CircuitStyle.Beige ? Ink.Hex("DCC7AC") : Ink.Hex("DDDDEB");
             var origin = new Vector2(120, 119);
             var elbow = new Vector2(400, 119);
             var junction = new Vector2(540, 204);

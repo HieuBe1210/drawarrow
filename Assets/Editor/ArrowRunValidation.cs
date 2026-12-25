@@ -65,11 +65,23 @@ namespace DrawArrow.Editor
                 app.Progress = SaveStore.Load();
                 app.StartGame(GameMode.Classic, 5);
                 Check(Value<bool>(app, "failed"), "Loss cannot be bypassed by going Home.");
-                Call(app, "ResumeAfterRewardedContinue");
-                Check(!Value<bool>(app, "failed") && ArrowRunProgress.Get(SaveStore.Load(), GameMode.Classic, 5).hearts == 1, "Continue updates the saved run.");
+                Call(app, "RequestContinue");
+                Check(Value<bool>(app, "failed") && Value<bool>(app, "continueAdFailed"),
+                    "Level 6 stays failed when no rewarded ad is available.");
+                Field("continueAdPending").SetValue(app, true);
+                Call(app, "FinishContinueAd", Value<int>(app, "gameScreenVersion"), true);
+                Check(!Value<bool>(app, "failed") && ArrowRunProgress.Get(SaveStore.Load(), GameMode.Classic, 5).hearts == 3 &&
+                    app.Arrows.Remaining == initial - 1 && Value<int>(app, "moves") == 1,
+                    "Rewarded continue saves three lives without restarting the board.");
                 typeof(GameApp).GetMethod("StartGame", Private, null,
                     new[] { typeof(GameMode), typeof(int), typeof(bool) }, null).Invoke(app, new object[] { GameMode.Classic, 5, true });
                 Check(app.Arrows.Remaining == initial && Value<int>(app, "moves") == 0 && Value<int>(app, "hearts") == 3, "Restart discards the unfinished run.");
+                app.StartGame(GameMode.Classic, 4);
+                Field("hearts").SetValue(app, 0);
+                Call(app, "Lose", "Validation loss");
+                Call(app, "RequestContinue");
+                Check(!Value<bool>(app, "failed") && Value<int>(app, "hearts") == 3,
+                    "Level 5 still grants three lives without an ad.");
 
                 var mechanicLevel = new LevelData
                 {
@@ -102,6 +114,17 @@ namespace DrawArrow.Editor
                     restored.Restore(0);
                     Check(restored.IsLocked(1), "Undo after resume restores the lock.");
                 }
+
+                app.StartGame(GameMode.ArrowSwitch, 3);
+                Check(app.Progress.levels[(int)GameMode.ArrowSwitch] == 3,
+                    "More Games stores the level currently being played.");
+                Call(app, "Lose", "Validation loss");
+                Call(app, "ReturnHome");
+                app.Progress = SaveStore.Load();
+                app.StartGame(GameMode.ArrowSwitch);
+                Check(app.LevelIndex == 3 && Value<bool>(app, "failed"),
+                    "More Games returns to the saved level after a loss.");
+                Call(app, "ReturnHome");
 
                 foreach (var mode in new[] { GameMode.ArrowSwitch, GameMode.ArrowWorkshop, GameMode.ArrowChameleon })
                 {

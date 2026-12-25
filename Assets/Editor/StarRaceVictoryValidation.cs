@@ -59,9 +59,9 @@ namespace DrawArrow.Editor
             Check(first.BeforeRank == 0 && first.DisplayRank == 500 && first.Finished, "First entry has no invented previous rank.");
             var utc = new DateTime(2026, 12, 10);
             int hints = p.freeHints;
-            StarRace.RecordClassicWin(p, 20, 3, utc);
-            StarRace.RecordClassicWin(p, 20, 3, utc);
-            Check(p.starRaceWeeks[0].stars == 3 && p.freeHints == hints, "Animation preserves best-score and reward rules.");
+            StarRace.RecordClassicWin(p, 3, utc);
+            StarRace.RecordClassicWin(p, 3, utc);
+            Check(p.starRaceWeeks[0].stars == 6 && p.freeHints == hints, "Both wins contribute their full arrow counts.");
             // Exercise the actual GameApp result phases without a live leaderboard submission.
             const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
             const string saveKey = "drawarrow.progress.v1";

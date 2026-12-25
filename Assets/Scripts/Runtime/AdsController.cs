@@ -89,6 +89,19 @@ namespace DrawArrow
             if (owned) ResetPlacements();
         }
 
+#if UNITY_EDITOR || DEVELOPMENT_BUILD || ARROW_VIDEO_BUILD
+        internal void ResetTestSession()
+        {
+            openCount = 1;
+            PlayerPrefs.SetInt(OpenCountKey, openCount);
+            PlayerPrefs.DeleteKey(LastOpenKey);
+            lastOpen = default;
+            adShown = resumePending = false;
+            sessionStart = lastCollapse = Now;
+            lastBreak = lastInter = 0;
+        }
+#endif
+
         public void Begin(int currentLevel, bool alreadyPlaying)
         {
 #if ARROW_VIDEO_BUILD

@@ -94,27 +94,29 @@ namespace DrawArrow
                     StarRaceLeaderboardId, new GetPlayerRangeOptions { RangeLimit = 3, IncludeMetadata = true }), cancellation);
                 var rows = snapshot.Results;
                 if (rows == null || rows.Count == 0) return Array.Empty<StarRaceStanding>();
-                var result = new StarRaceStanding[rows.Count];
+                var result = new System.Collections.Generic.List<StarRaceStanding>(rows.Count);
                 for (int i = 0; i < rows.Count; i++)
                 {
                     var row = rows[i];
+                    int arrows = StarRace.GoldArrows(row.Score);
+                    if (arrows == 0) continue;
                     StarRaceProfile profile = null;
                     if (!string.IsNullOrEmpty(row.Metadata))
                     {
                         try { profile = JsonUtility.FromJson<StarRaceProfile>(row.Metadata); }
                         catch (ArgumentException) { }
                     }
-                    string name = NormalizeProfileName(profile?.name ?? row.PlayerName);
-                    result[i] = new StarRaceStanding
+                    string name = ProfileNames.Normalize(profile?.name ?? row.PlayerName);
+                    result.Add(new StarRaceStanding
                     {
                         id = row.PlayerId,
                         name = string.IsNullOrEmpty(name) ? "Player" : name,
                         avatar = profile?.avatar ?? 0,
                         position = row.Rank + 1,
-                        stars = (int)row.Score
-                    };
+                        stars = arrows
+                    });
                 }
-                return result;
+                return result.ToArray();
             }
             catch (LeaderboardsException error) when (error.Reason == LeaderboardsExceptionReason.EntryNotFound ||
                 error.Reason == LeaderboardsExceptionReason.ScoreSubmissionRequired)

@@ -90,8 +90,8 @@ namespace DrawArrow
 
         void DrawNoAdsOffer()
         {
-            DrawOverlayShade(new Rect(0, 0, Width, Height), .45f);
-            Ink.Card(new Rect(143, 574, 794, 590), CircuitStyle.Panel, 36);
+            DrawOverlayShade(.45f);
+            Ink.Card(overlayPanel, CircuitStyle.Panel, 36);
             Ink.TextAt(new Rect(200, 614, 680, 90), "No Ads", 62, FG, TextAnchor.MiddleCenter, true);
             Ink.TextAt(new Rect(195, 712, 690, 56), "Remove automatic ads", 37, FG, TextAnchor.MiddleCenter);
             Ink.TextAt(new Rect(195, 774, 690, 48), "Rewarded ads stay available", 30, FG, TextAnchor.MiddleCenter);

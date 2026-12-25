@@ -38,20 +38,14 @@ namespace DrawArrow
                 data.streakReachedAtUtcTicks = utc.Ticks;
         }
 
-        public static bool IsUnlocked(ProgressData progress, DateTime utc)
-        {
-            Ensure(progress, utc);
-            return progress.SelectedClassicIndex >= 2 &&
-                DailyChallengeProgress.TryDate(progress.dailyWin.firstSeenDate, out var first) && utc.Date > first;
-        }
-
         public static bool WonToday(ProgressData progress, DateTime utc) =>
             progress.dailyWin?.lastWinDate == DailyChallengeProgress.DateKey(utc);
 
         public static bool RecordClear(ProgressData progress, GameMode mode, DateTime utc, DateTime challengeDate)
         {
-            if (!IsUnlocked(progress, utc) ||
-                (mode != GameMode.Classic && (mode != GameMode.Daily || challengeDate.Date != utc.Date))) return false;
+            if (!FeatureUnlocks.DailyWinUnlocked(progress)) return false;
+            if (mode != GameMode.Classic && (mode != GameMode.Daily || challengeDate.Date != utc.Date)) return false;
+            Ensure(progress, utc);
             var data = progress.dailyWin;
             bool hasLast = DailyChallengeProgress.TryDate(data.lastWinDate, out var last);
             // Repeated callbacks and a device clock moving backwards cannot award another day.
@@ -70,9 +64,9 @@ namespace DrawArrow
 
         public static int AvailableHints(ProgressData progress, DateTime utc)
         {
+            if (!FeatureUnlocks.DailyWinUnlocked(progress)) return 0;
             Ensure(progress, utc);
-            if (!IsUnlocked(progress, utc) ||
-                !DailyChallengeProgress.TryDate(progress.dailyWin.lastWinDate, out var last) || last > utc.Date) return 0;
+            if (!DailyChallengeProgress.TryDate(progress.dailyWin.lastWinDate, out var last) || last > utc.Date) return 0;
             int hints = 0;
             for (int day = 1; day <= CycleDay(progress); day++)
                 if (!IsClaimed(progress, day)) hints += RewardHints(day);

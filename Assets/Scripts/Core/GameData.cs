@@ -101,6 +101,8 @@ namespace DrawArrow
         public List<ArrowRunState> arrowRuns = new List<ArrowRunState>();
         public DailyWinData dailyWin = new DailyWinData();
         public byte[] classicBestStars = new byte[CircuitLevels.MainSetCount];
+        public byte[] classicCupArrowCounts = new byte[CircuitLevels.MainSetCount];
+        public int cupScoringVersion = 1;
         public List<StarRaceWeek> starRaceWeeks = new List<StarRaceWeek>();
         public int[] rankedLevels = new int[Modes.Names.Length];
         public string rankedDailyDate;
@@ -125,12 +127,17 @@ namespace DrawArrow
         public static int StarsFromHearts(int hearts) => Mathf.Clamp(hearts, 0, 3);
         public static readonly int[] Milestones = { 10, 25, 50 };
 
-        public static int RecordClassicWin(ProgressData progress, int index, int stars, DateTime utc)
+        // The descending keepBest board also serves old clients (6,540 levels x 3 stars).
+        // Keep this boundary fixed across releases. Only network scores use it.
+        const int GoldScoreBase = 20000;
+        public static double OnlineGoldScore(int arrows) => arrows > 0 ? GoldScoreBase + (double)arrows : 0;
+        public static int GoldArrows(double score) => score > GoldScoreBase &&
+            score <= GoldScoreBase + (double)int.MaxValue && score == Math.Truncate(score)
+            ? (int)(score - GoldScoreBase) : 0;
+
+        public static int RecordClassicWin(ProgressData progress, int arrows, DateTime utc)
         {
-            int improvement = stars - progress.classicBestStars[index];
-            if (improvement <= 0) return 0;
-            progress.classicBestStars[index] = (byte)stars;
-            if (!FeatureUnlocks.StarRaceUnlocked(progress)) return 0;
+            if (arrows <= 0 || !FeatureUnlocks.StarRaceUnlocked(progress)) return 0;
             string key = WeekKey(utc);
             var week = progress.starRaceWeeks.Find(item => item.monday == key);
             if (week == null)
@@ -139,7 +146,7 @@ namespace DrawArrow
                 progress.starRaceWeeks.Add(week);
             }
             int previousStars = week.stars;
-            week.stars += improvement;
+            week.stars += arrows;
             int reward = 0;
             foreach (int milestone in Milestones)
                 if (previousStars < milestone && week.stars >= milestone) reward++;
@@ -183,19 +190,49 @@ namespace DrawArrow
         public static int BestTime(ProgressData progress, string date)
             => progress.dailyTimes?.Find(record => record != null && record.date == date)?.milliseconds ?? 0;
     }
+    internal static class ProfileNames
+    {
+        public const int Limit = 10;
+
+        public static string Truncate(string value)
+        {
+            if (string.IsNullOrEmpty(value)) return "";
+            if (char.IsHighSurrogate(value[value.Length - 1])) value = value.Substring(0, value.Length - 1);
+            if (value.Length <= Limit) return value;
+            var elements = System.Globalization.StringInfo.GetTextElementEnumerator(value);
+            int count = 0;
+            while (elements.MoveNext())
+            {
+                int i = elements.ElementIndex;
+                // Unity Mono can enumerate parts of joined emoji separately.
+                if (i > 0 && (value[i] == '\u200d' || value[i - 1] == '\u200d' ||
+                    (value[i] == '\ud83c' && i + 1 < value.Length && value[i + 1] >= '\udffb' && value[i + 1] <= '\udfff')))
+                    continue;
+                if (++count > Limit) return value.Substring(0, i);
+            }
+            return value;
+        }
+
+        public static string Normalize(string value)
+        {
+            var name = new System.Text.StringBuilder(Limit);
+            foreach (char c in value ?? "")
+                if (!char.IsControl(c) && c != '<' && c != '>') name.Append(c);
+            return Truncate(name.ToString().Trim()).TrimEnd();
+        }
+    }
+
     public static class SaveStore
     {
         const string Key = "drawarrow.progress.v1";
         static readonly System.Random DefaultProfileRandom = new System.Random();
-        static readonly string[] DefaultNameAdjectives = { "Swift", "Bright", "Lucky", "Quiet", "Clever", "Sunny" };
         static readonly string[] DefaultNameAnimals = { "Fox", "Panda", "Otter", "Owl", "Gecko", "Rabbit" };
 
         static string CreateDefaultPlayerName()
         {
             var random = DefaultProfileRandom;
-            string adjective = DefaultNameAdjectives[random.Next(DefaultNameAdjectives.Length)];
             string animal = DefaultNameAnimals[random.Next(DefaultNameAnimals.Length)];
-            return $"{adjective}{animal}{random.Next(1000, 10000)}";
+            return $"{animal}{random.Next(1000, 10000)}";
         }
 
         [Serializable]
@@ -230,7 +267,17 @@ namespace DrawArrow
                     DailyChallengeProgress.Ensure(p);
                     if(p.classicBestStars?.Length!=CircuitLevels.MainSetCount)
                         Array.Resize(ref p.classicBestStars,CircuitLevels.MainSetCount);
+                    if(p.classicCupArrowCounts?.Length!=CircuitLevels.MainSetCount)
+                        Array.Resize(ref p.classicCupArrowCounts,CircuitLevels.MainSetCount);
                     if(p.starRaceWeeks==null)p.starRaceWeeks=new List<StarRaceWeek>();
+                    bool cupDataReset = p.cupScoringVersion < 1;
+                    if (cupDataReset)
+                    {
+                        // The old Cup used heart-derived stars. Do not carry those scores into fire-arrow scoring.
+                        p.starRaceWeeks.Clear();
+                        Array.Clear(p.classicBestStars, 0, p.classicBestStars.Length);
+                        p.cupScoringVersion = 1;
+                    }
                     if(p.rankedLevels?.Length!=Modes.Names.Length)
                         Array.Resize(ref p.rankedLevels,Modes.Names.Length);
                     // Older saves used the next main-level index as their completion marker.
@@ -243,18 +290,25 @@ namespace DrawArrow
                     p.freeHints=Mathf.Max(0,p.freeHints);
                     bool dailyWinNeedsSave = string.IsNullOrEmpty(p.dailyWin?.firstSeenDate);
                     DailyWin.Ensure(p, DateTime.UtcNow, existingSave: true);
-                    bool needsName = string.IsNullOrWhiteSpace(p.playerName);
+                    string name = ProfileNames.Normalize(p.playerName);
+                    bool needsName = name.Length == 0 || name != p.playerName;
                     bool needsAvatar = !json.Contains("\"avatarIndex\"") ||
                         (uint)p.avatarIndex >= ProgressData.ProfileAvatarCount;
-                    if (needsName) p.playerName = CreateDefaultPlayerName();
+                    if (needsName) p.playerName = name.Length == 0 ? CreateDefaultPlayerName() : name;
                     if (needsAvatar) p.avatarIndex = DefaultProfileRandom.Next(ProgressData.ProfileAvatarCount);
-                    if (needsName || needsAvatar || dailyWinNeedsSave) Save(p);
+                    if (needsName || needsAvatar || dailyWinNeedsSave || cupDataReset) Save(p);
                     return p;
                 }
             }
             catch(Exception) { }
+            return CreateFresh();
+        }
+
+        internal static ProgressData CreateFresh(bool noAdsBundleHintsGranted = false)
+        {
             var fresh = new ProgressData
             {
+                noAdsBundleHintsGranted = noAdsBundleHintsGranted,
                 playerName = CreateDefaultPlayerName(),
                 avatarIndex = DefaultProfileRandom.Next(ProgressData.ProfileAvatarCount)
             };

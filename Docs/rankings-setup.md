@@ -2,7 +2,8 @@
 
 Star Race và các tab rank dùng dữ liệu Unity Leaderboards. Game không sinh đối thủ, chèn bot, điều chỉnh vị trí người chơi theo bot hoặc tạo bảng xếp hạng local khi mất kết nối.
 
-- Event: `star-race-weekly`, số sao Classic kiếm được trong tuần.
+- Arrow Gold dùng lại `star-race-weekly`. Mỗi lần thắng Classic cộng toàn bộ số mũi tên vàng của màn vào tổng tuần, kể cả chơi lại. Thua không cộng.
+- Bảng giảm dần giữ điểm cao nhất. Game gửi 20.000 cộng tổng tuần khi tổng dương, để các lượt chơi mới đứng trên điểm sao cũ (tối đa 6.540 × 3). Game lọc điểm cũ và trừ 20.000 khi hiển thị. Client cũ và Dashboard có thể hiện số thô.
 - Classic: `classic-all-time`, level cao nhất đã hoàn thành.
 - Daily: `daily-fastest`, thời gian hoàn thành trong ngày.
 - Streak: `daily-win-streak`, chuỗi Daily Win liên tục hiện tại; bằng số ngày thì người đạt mốc sớm hơn đứng trên.
@@ -22,7 +23,7 @@ Chạy **Draw Arrow → Validate Streak Rankings** để kiểm tra reset chuỗ
 
 ## Thưởng tuần
 
-`Assets/star-race-weekly.lb` cấu hình reset mỗi thứ Hai 00:00 UTC và `Archive: true`. Cấu hình này cần tồn tại trên Unity Dashboard; thay đổi code không tự deploy leaderboard.
+`Assets/star-race-weekly.lb` cấu hình reset mỗi thứ Hai 00:00 UTC và `Archive: true`. Khi đối chiếu tuần, game chấp nhận thời điểm reset thực tế trong giờ đầu ngày thứ Hai UTC.
 
 Khi mở/resume game, app tìm archive có thời điểm bắt đầu/kết thúc đúng tuần đã hoàn thành, đọc entry của chính tài khoản hiện tại và tính thưởng từ rank cuối cùng:
 

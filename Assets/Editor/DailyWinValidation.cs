@@ -12,14 +12,15 @@ namespace DrawArrow.Editor
             int checks = 0;
             void Check(bool value, string message) { if (!value) throw new Exception("Daily Win: " + message); checks++; }
             var today = new DateTime(2026, 12, 28);
-            var p = new ProgressData(); p.SelectedClassicIndex = 2;
+            var p = new ProgressData();
             DailyWin.Ensure(p, today);
-            Check(!DailyWin.IsUnlocked(p, today), "Install day remains locked.");
-            Check(DailyWin.IsUnlocked(p, today.AddDays(1)), "Second day unlocks at level index 2.");
-            p.SelectedClassicIndex = 1;
-            Check(!DailyWin.IsUnlocked(p, today.AddDays(1)), "Early mainline levels remain locked.");
-            p.SelectedClassicIndex = 2;
-            today = today.AddDays(1);
+            FeatureUnlocks.RecordMainWin(p, 19);
+            Check(!FeatureUnlocks.DailyWinUnlocked(p), "Daily Win stays locked through level 19.");
+            Check(!DailyWin.RecordClear(p, GameMode.Classic, today, today) &&
+                !DailyWin.RecordClear(p, GameMode.Daily, today, today) && DailyWin.ClaimAvailable(p, today) == 0,
+                "No progress or gifts before beating level 20.");
+            FeatureUnlocks.RecordMainWin(p, 20);
+            Check(FeatureUnlocks.DailyWinUnlocked(p), "Winning level 20 unlocks the first gift.");
             Check(!DailyWin.RecordClear(p, GameMode.ArrowSwitch, today, today), "Side mode is excluded.");
             Check(!DailyWin.RecordClear(p, GameMode.Daily, today, today.AddDays(-1)), "Archived Daily cannot fill a streak day.");
             int initial = p.freeHints;
@@ -47,14 +48,14 @@ namespace DrawArrow.Editor
             copy = JsonUtility.FromJson<ProgressData>(JsonUtility.ToJson(copy));
             Check(DailyWin.ClaimAvailable(copy, today.AddDays(9)) == 0, "Claim marker survives serialization.");
             Check(p.streak == 0 && p.wins == 0 && p.dailyWins.Count == 0, "Daily Win data remains separate from other progression.");
-            var legacy = new ProgressData { hasStartedGame = true }; legacy.SelectedClassicIndex = 20;
+            var legacy = new ProgressData { hasStartedGame = true, mainLevelsCompleted = 20 }; legacy.SelectedClassicIndex = 20;
             DailyWin.Ensure(legacy, today, existingSave: true);
-            Check(DailyWin.IsUnlocked(legacy, today), "Existing players retain access without another install-day wait.");
+            Check(DailyWin.RecordClear(legacy, GameMode.Classic, today, today), "Existing players keep day-one access.");
             const string key = "drawarrow.progress.v1";
             bool hadSave = PlayerPrefs.HasKey(key); string original = PlayerPrefs.GetString(key);
             try
             {
-                var current = new ProgressData { hasStartedGame = true }; current.SelectedClassicIndex = 2;
+                var current = new ProgressData { hasStartedGame = true, mainLevelsCompleted = 20 }; current.SelectedClassicIndex = 20;
                 var now = DateTime.UtcNow;
                 DailyWin.Ensure(current, now.AddDays(-1));
                 DailyChallengeResults.RecordWin(current, DailyChallengeProgress.DateKey(now), 1000);

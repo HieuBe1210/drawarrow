@@ -49,7 +49,7 @@ namespace DrawArrow
         float ArrowTapRadius => Application.isMobilePlatform ? Mathf.Clamp(62 * scale, 22, 38) / scale : 14 / scale;
         float ArrowTapSlop => Application.isMobilePlatform ? Mathf.Clamp(56 * scale, 22, 34) / scale : 18 / scale;
         int PreviewArrow=>arrowPress.Held?arrowPress.Arrow:-1;
-        Color HeldArrowColor=>CircuitStyle.Theme==2?Ink.Hex("58E6FF"):Ink.Hex("00728F");
+        Color HeldArrowColor=>CircuitStyle.Beige ? Ink.Hex("BB5416") : CircuitStyle.Theme==2?Ink.Hex("58E6FF"):Ink.Hex("00728F");
         float ArrowVisualCell=>Arrows.Cube?boardCell*Mathf.Max(1,Level.arrowVisualScale):boardCell;
         float ArrowStrokeWidth => Mathf.Min(Arrows.Cube ? float.PositiveInfinity : ArrowVisualCell * .25f,
                 Mathf.Clamp(ArrowVisualCell * .20f, 1.8f / scale, 12f / scale));
@@ -76,9 +76,10 @@ namespace DrawArrow
         }
         const float ArrowAppearanceStagger = .36f;
         const float ArrowAppearanceFade = .25f;
+        const float ArrowEntranceDuration = .72f;
         float arrowAppearanceStart = float.PositiveInfinity;
         bool ArrowsAreAppearing => Arrows != null && !Arrows.Cube &&
-            Time.unscaledTime < arrowAppearanceStart + ArrowAppearanceStagger + ArrowAppearanceFade;
+            Time.unscaledTime < arrowAppearanceStart + ArrowAppearanceStagger + Mathf.Max(ArrowAppearanceFade, ArrowEntranceDuration);
         bool CanInteract=>!HintTutorialActive&&!won&&!failed&&!paused&&!RewardAdPending&&!resultTransition.Pending&&!modalHelp&&!LevelToolsOpen&&hardLevelClearRate==0&&!ArrowsAreAppearing;
         Vector3 RotatePoint(Vector3 p)
         {
@@ -151,9 +152,13 @@ namespace DrawArrow
                     }
 
                     float row = Mathf.Clamp01(.5f + (Project(Arrows.Head(i)).y - projectedCenter.y) / boardHeight);
-                    float reveal = Mathf.Clamp01((appearanceElapsed - row * ArrowAppearanceStagger) / ArrowAppearanceFade);
-                    if (reveal > 0)
-                        DrawArrowPath(i, colorOverride: Ink.WithAlpha(ArrowColor(i), Mathf.SmoothStep(0, 1, reveal)));
+                    float age = appearanceElapsed - row * ArrowAppearanceStagger;
+                    if (age <= 0) continue;
+                    bool gold = IsCupArrow(i);
+                    float reveal = age / (gold ? ArrowEntranceDuration : ArrowAppearanceFade);
+                    float entrance = gold || Mode != GameMode.Classic ? Mathf.Clamp01(age / ArrowEntranceDuration) : -1;
+                    DrawArrowPath(i, entrance: entrance,
+                        colorOverride: Ink.WithAlpha(ArrowColor(i), Mathf.SmoothStep(0, 1, reveal)));
                 }
                 if (CaptureHudHidden || victoryPhase != VictoryPhase.Flight)
                     foreach(var f in flying)DrawArrowPath(f.id,f.elapsed,colorOverride:f.color);
@@ -343,6 +348,7 @@ namespace DrawArrow
         {
             if (TeachingZoom) return;
             int arrow = Arrows.Cube ? -1 : PickBoardPressArrow(position);
+            if (arrow >= 0) ResetMoveNotice();
             if ((TeachingFirstTap || TeachingArrowSwitch || TeachingWorkshop || TeachingFreeze || TeachingKeyLock) && arrow < 0) return;
             lastPointer = pointerStart = position;
             panVelocity = Vector2.zero;
@@ -451,6 +457,7 @@ namespace DrawArrow
                 return;
             }
             lastEmptyTapAt = float.NegativeInfinity;
+            ResetMoveNotice();
             if (Mode == GameMode.Reasoning && elapsed > 3 && hit != revealArrow)
             {
                 Play("arrow_click", .48f);
@@ -474,7 +481,7 @@ namespace DrawArrow
         {
             if (Event.current.type != EventType.Repaint) return;
             float radius = Mathf.Min(ArrowVisualCell * .13f, 5f / scale);
-            var color=Ink.Hex("E58A24");
+            var color=CircuitStyle.Beige ? Ink.Hex("D2BA9E") : Ink.Hex("E58A24");
             float now = Time.unscaledTime;
             var visible = Arrows.ClearedCells;
             if (flying.Count > 0)
@@ -681,7 +688,7 @@ namespace DrawArrow
         void DrawCube()
         {
             var corners=new Vector3[8];for(int i=0;i<8;i++)corners[i]=new Vector3((i&1)==0?-.4f:Level.width-.6f,(i&2)==0?-.4f:Level.height-.6f,(i&4)==0?-.4f:Level.depth-.6f);
-            for(int i=0;i<8;i++)for(int bit=1;bit<=4;bit*=2){int j=i^bit;if(j>i)Ink.Line(Project(corners[i]),Project(corners[j]),2,Ink.Hex("DCE6D9"));}
+            for(int i=0;i<8;i++)for(int bit=1;bit<=4;bit*=2){int j=i^bit;if(j>i)Ink.Line(Project(corners[i]),Project(corners[j]),2,CircuitStyle.Beige ? Ink.Hex("D7C5A9") : Ink.Hex("DCE6D9"));}
         }
         static readonly Color FrozenArrowColor = Ink.Hex("147CB6");
         static readonly Color IceHighlight = Ink.Hex("ABEFFF");
@@ -742,15 +749,13 @@ namespace DrawArrow
 
         Color ArrowColor(int i, bool feedback = true)
         {
+            if (IsCupArrow(i))
+                return Ink.Hex("FFC13B");
             if (Arrows.IsKeyArrow(i) || Arrows.IsLocked(i)) return KeyGroupColor(i);
             if (DisplayedIceCount(i) > 0) return FrozenArrowColor;
-            if (Arrows.Chameleon != null)
-            {
-                var color = ChameleonPalette[Arrows.ChameleonColor(i)];
-                return feedback && i == hint && Time.unscaledTime < hintUntil
-                    ? Color.Lerp(color, Color.white, .3f + .24f * Mathf.Sin(Time.unscaledTime * 10)) : color;
-            }
-            if(feedback && i==hint&&Time.unscaledTime<hintUntil)return Ink.Gold;
+            if (IsRainbowArrow(i))
+                return Ink.Hex("F04444");
+            if (Arrows.Chameleon != null) return ChameleonPalette[Arrows.ChameleonColor(i)];
             if(feedback && collidedArrows.Contains(i))return Arrows.CanExit(i)?Ink.Hex("32B956"):Ink.Red;
             if(feedback && i==PreviewArrow)return HeldArrowColor;
             if(feedback && Mode==GameMode.ArrowWorkshop&&workshopRotateSelected)return CircuitStyle.Accent;
@@ -772,33 +777,52 @@ namespace DrawArrow
         }
 
         static readonly Color ClearArrowColor = Ink.Hex("32B956");
-        static Color ClearArrowFlash(Color original, float elapsed)
+        const float HintDuration = 6f;
+        const float ClearFlashDuration = .34f;
+
+        internal static float HintPulse(float remaining)
+        {
+            if (remaining <= 0) return 0;
+            // Stretch each flight flash to one second, without moving the arrow.
+            return FlashAmount(Mathf.Repeat(HintDuration - remaining, 1f) * ClearFlashDuration);
+        }
+
+        static float FlashAmount(float elapsed)
         {
             // Reach green quickly, hold briefly, then recover the original ink
             // before even the shortest flight starts fading out.
-            float amount = Mathf.SmoothStep(0, 1, elapsed / .045f) *
-                (1 - Mathf.SmoothStep(0, 1, Mathf.InverseLerp(.12f, .34f, elapsed)));
+            return Mathf.SmoothStep(0, 1, elapsed / .045f) *
+                (1 - Mathf.SmoothStep(0, 1, Mathf.InverseLerp(.12f, ClearFlashDuration, elapsed)));
+        }
+
+        internal static Color FlashColor(Color original, float amount)
+        {
             var green = ClearArrowColor;
             green.a = original.a;
             return Color.Lerp(original, green, amount);
         }
 
-        void DrawArrowPath(int i,float flight=-1,bool exitScreen=false,Color? colorOverride=null)
+        void DrawArrowPath(int i,float flight=-1,bool exitScreen=false,Color? colorOverride=null,float entrance=-1)
         {
             // Keep a readable stroke in screen pixels even on dense boards and
             // downscaled tablet/phone canvases; grow proportionally when zooming.
             var path=Arrows.Paths[i];var color=colorOverride??ArrowColor(i);float width=ArrowStrokeWidth;
-            if (flight >= 0) color = ClearArrowFlash(color, flight);
+            float pulse = flight < 0 && i == hint ? HintPulse(hintUntil - Time.unscaledTime) : 0;
+            bool gold = IsCupArrow(i);
+            bool rainbow = IsRainbowArrow(i);
+            if (!gold && !rainbow && (flight >= 0 || pulse > 0))
+                color = FlashColor(color, flight >= 0 ? FlashAmount(flight) : pulse);
             if(i==PreviewArrow)width*=1.25f;
-            if(!Arrows.Cube)width=Mathf.Min(width,ArrowVisualCell*.25f);
-            if(Arrows.IsMechanism(i)&&path.Count>0){var at=Project(path[0]);Ink.Card(new Rect(at.x-boardCell*.23f,at.y-boardCell*.23f,boardCell*.46f,boardCell*.46f),Ink.Hex("C5CFC1"),6);Ink.TextAt(new Rect(at.x-20,at.y-20,40,40),Level.arrows[i].special==3004?"↻":"×",20,Ink.Text,TextAnchor.MiddleCenter,true);return;}
+            if (gold) width = Mathf.Min(width * 1.35f, ArrowVisualCell * .32f);
+            else if(!Arrows.Cube)width=Mathf.Min(width,ArrowVisualCell*.25f);
+            if(Arrows.IsMechanism(i)&&path.Count>0){var at=Project(path[0]);Ink.Card(new Rect(at.x-boardCell*.23f,at.y-boardCell*.23f,boardCell*.46f,boardCell*.46f),CircuitStyle.Beige ? Ink.Hex("E1CEAE") : Ink.Hex("C5CFC1"),6);Ink.TextAt(new Rect(at.x-20,at.y-20,40,40),Level.arrows[i].special==3004?"↻":"×",20,Ink.Text,TextAnchor.MiddleCenter,true);return;}
             if(path.Count<2)return;
             bool hidden=Mode==GameMode.Reasoning&&elapsed>3&&i!=PreviewArrow&&!(i==revealArrow&&Time.unscaledTime<revealUntil)&&!(i==hint&&Time.unscaledTime<hintUntil);
             if(hidden)color=Ink.WithAlpha(color,.13f);
             var route=MotionPath(i);float distance=0;
-            if (!Arrows.Cube && flight < 0 && !blockedFlights.ContainsKey(i))
+            if (!Arrows.Cube && flight < 0 && entrance < 0 && !blockedFlights.ContainsKey(i) && !rainbow)
             {
-                DrawStaticArrow(i, route, width, color);
+                DrawStaticArrow(i, route, width, color, pulse);
                 return;
             }
             if(flight>=0)
@@ -812,30 +836,212 @@ namespace DrawArrow
             var headPoint=route.Sample(route.Length+distance);
             var head=Project(headPoint);
             var dir=(Project(headPoint+Arrows.Direction(i))-head).normalized;
+            // Reveal from the fixed head back along the actual path, including every bend.
+            float inset = gold ? CupHeadLength * .82f : width * .35f / boardCell;
+            float start = entrance < 0 ? 0 : Mathf.Max(0, route.Length - inset) * (1 - Mathf.SmoothStep(0, 1, entrance));
+            route.Slice(distance + start, motionPoints, inset + start);
+            if (gold)
+            {
+                cupShaft.Clear();
+                foreach (var point in motionPoints) cupShaft.Add(Project(point));
+                DrawGoldArrow(cupShaft, Vector2.zero, head, dir, width, color.a, pulse);
+                if (entrance < 0) DrawArrowShine(i, route, distance, Vector2.zero, width, color.a * (1 - pulse));
+                DrawArrowMarkers(i, flight, head);
+                DrawKeyLockMarker(i, route, distance, Vector2.zero, flight);
+                return;
+            }
             float arrowSize=Mathf.Min(ArrowVisualCell*.58f,width*3.8f);
-            // Overlap the head at the tip without letting the shaft's rounded cap stick out.
-            route.Slice(distance,motionPoints,width*.35f/boardCell);var points=motionPoints;
+            var points=motionPoints;
             if (points.Count > 1)
             {
                 var previous = Project(points[0]);
                 for (int k = 1; k < points.Count; k++)
                 {
                     var next = Project(points[k]);
-                    Ink.Line(previous, next, width, color);
+                    Ink.Line(previous, next, width, rainbow
+                        ? FlashColor(RainbowArrowColor(i, k - 1, points.Count - 1), pulse)
+                        : color);
                     previous = next;
                 }
             }
-            CircuitStyle.ArrowHead(head,dir,arrowSize,width,color);
+            CircuitStyle.ArrowHead(head,dir,arrowSize,width,
+                rainbow ? FlashColor(RainbowArrowColor(i, points.Count - 1, points.Count - 1), pulse) : color);
+            if (rainbow) DrawArrowShine(i, route, distance, Vector2.zero, width, color.a * (1 - pulse));
             DrawArrowMarkers(i, flight, head);
             DrawKeyLockMarker(i, route, distance, Vector2.zero, flight);
         }
 
-        void DrawStaticArrow(int index, ArrowMotionPath route, float width, Color color)
+        static Texture2D arrowShine;
+        static Texture2D ArrowShineTexture()
+        {
+            if (arrowShine) return arrowShine;
+            const int size = 64;
+            arrowShine = new Texture2D(size, size, TextureFormat.RGBA32, true)
+            {
+                wrapMode = TextureWrapMode.Clamp, hideFlags = HideFlags.HideAndDontSave
+            };
+            var pixels = new Color32[size * size];
+            for (int y = 0; y < size; y++)
+            for (int x = 0; x < size; x++)
+            {
+                var p = new Vector2(x + .5f, y + .5f) * (2f / size) - Vector2.one;
+                float r2 = p.sqrMagnitude;
+                float glow = .84f * Mathf.Exp(-22 * r2) + .16f * Mathf.Exp(-4 * r2);
+                pixels[y * size + x] = new Color(1, 1, 1, glow * Mathf.Clamp01(1 - r2));
+            }
+            arrowShine.SetPixels32(pixels);
+            arrowShine.Apply(true, true);
+            return arrowShine;
+        }
+
+        void DrawArrowShine(int id, ArrowMotionPath route, float travel, Vector2 offset, float width, float alpha)
+        {
+            if (route.Length <= 0 || alpha <= 0 || boardCell <= 0 || float.IsInfinity(arrowAppearanceStart)) return;
+            float duration = Mathf.Clamp(.85f + route.Length * .075f, 1f, 3.2f);
+            float time = Mathf.Repeat(Time.unscaledTime - arrowAppearanceStart + id * .73f, duration + 1.25f);
+            if (time >= duration) return;
+
+            // Route coordinates start at the tail. Sample backwards so the glow follows every turn.
+            float span = Mathf.Min(route.Length * .42f, 4 * width / boardCell);
+            float center = Mathf.Lerp(route.Length + span, -span, time / duration);
+            var texture = ArrowShineTexture();
+            var previous = GUI.color;
+            var tint = IsCupArrow(id) ? new Color(1, .98f, .82f) : Color.white;
+            float radius = width * 1.55f;
+            for (int k = -7; k <= 7; k++)
+            {
+                float u = k / 8f;
+                float s = center + span * u;
+                if (s < 0 || s > route.Length) continue;
+                var point = Project(route.Sample(travel + s)) + offset;
+                float weight = 1 - u * u;
+                tint.a = alpha * .64f * weight * weight * Mathf.Min(1, span * boardCell / (width * 3));
+                GUI.color = tint;
+                GUI.DrawTexture(new Rect(point.x - radius, point.y - radius, radius * 2, radius * 2), texture);
+            }
+            GUI.color = previous;
+        }
+
+        const float CupHeadLength = .84f;
+        readonly List<Vector2> cupShaft = new List<Vector2>();
+        static readonly Color CupTail = Ink.Hex("FFCB5C"), CupNeck = Ink.Hex("F39410");
+        static readonly Texture2D[] cupHeads = new Texture2D[8];
+
+        // Cache four orientations so nested board clips never need a rotated GUI matrix.
+        static Texture2D GoldHead(Vector2 dir, bool green = false)
+        {
+            int slot = Mathf.Abs(dir.x) > .5f ? (dir.x > 0 ? 0 : 1) : (dir.y > 0 ? 2 : 3);
+            if (green) slot += 4;
+            if (cupHeads[slot]) return cupHeads[slot];
+            const int size = 96;
+            var texture = new Texture2D(size, size, TextureFormat.RGBA32, true)
+            {
+                wrapMode = TextureWrapMode.Clamp, hideFlags = HideFlags.HideAndDontSave
+            };
+            var pixels = new Color32[size * size];
+            var light = Ink.Hex("FFDB79");
+            for (int y = 0; y < size; y++)
+            for (int x = 0; x < size; x++)
+            {
+                var point = new Vector2(x + .5f, size - y - .5f) / size - Vector2.one * .5f;
+                float along = Vector2.Dot(point, dir) + .5f;
+                float across = point.y * dir.x - point.x * dir.y;
+                float edge = Mathf.Min(along, (.47f * (1 - along) - Mathf.Abs(across)) * .9f);
+                var tint = green ? ClearArrowColor : Color.Lerp(CupNeck, light, .4f + across + .19f * along);
+                tint.a = Mathf.Clamp01(edge * size + .5f);
+                pixels[y * size + x] = tint;
+            }
+            texture.SetPixels32(pixels);
+            texture.Apply(true, true);
+            return cupHeads[slot] = texture;
+        }
+
+        static readonly Texture2D[] goldGradients = new Texture2D[2];
+
+        static Texture2D GoldGradient(bool horizontal)
+        {
+            int slot = horizontal ? 0 : 1;
+            if (goldGradients[slot]) return goldGradients[slot];
+            const int samples = 256;
+            var texture = new Texture2D(horizontal ? samples : 1, horizontal ? 1 : samples, TextureFormat.RGBA32, false)
+            {
+                wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear,
+                hideFlags = HideFlags.HideAndDontSave
+            };
+            var pixels = new Color32[samples];
+            for (int i = 0; i < samples; i++)
+                pixels[i] = Color.Lerp(CupTail, CupNeck, (float)i / (samples - 1));
+            texture.SetPixels32(pixels);
+            texture.Apply(false, true);
+            return goldGradients[slot] = texture;
+        }
+
+        void DrawGoldArrow(List<Vector2> shaft, Vector2 offset, Vector2 head, Vector2 dir, float width, float alpha, float pulse)
+        {
+            float length = 0;
+            for (int j = 1; j < shaft.Count; j++) length += Vector2.Distance(shaft[j - 1], shaft[j]);
+            var old = GUI.color;
+            GUI.color = Ink.WithAlpha(Color.white, alpha);
+            float travel = 0;
+            for (int j = 1; j < shaft.Count && length > .001f; j++)
+            {
+                var a = shaft[j - 1] + offset;
+                var b = shaft[j] + offset;
+                float segment = Vector2.Distance(a, b);
+                if (segment <= .001f) continue;
+                float start = travel / length, end = (travel + segment) / length;
+                // One continuous strip per straight run avoids subpixel seams between color bands.
+                // GUI y grows downwards, while texture v grows upwards.
+                if (Mathf.Abs(a.y - b.y) < .01f)
+                {
+                    var rect = new Rect(Mathf.Min(a.x, b.x), a.y - width * .5f, segment, width);
+                    var uv = a.x < b.x ? new Rect(start, 0, end - start, 1) : new Rect(end, 0, start - end, 1);
+                    GUI.DrawTextureWithTexCoords(rect, GoldGradient(true), uv);
+                }
+                else if (Mathf.Abs(a.x - b.x) < .01f)
+                {
+                    var rect = new Rect(a.x - width * .5f, Mathf.Min(a.y, b.y), width, segment);
+                    var uv = a.y > b.y ? new Rect(0, start, 1, end - start) : new Rect(0, end, 1, start - end);
+                    GUI.DrawTextureWithTexCoords(rect, GoldGradient(false), uv);
+                }
+                else Ink.Line(a, b, width, Ink.WithAlpha(Color.Lerp(CupTail, CupNeck, (start + end) * .5f), alpha));
+                Ink.Circle(a, width * .5f, Ink.WithAlpha(Color.Lerp(CupTail, CupNeck, start), alpha));
+                travel += segment;
+            }
+            float size = CupHeadLength * boardCell;
+            var center = head - dir * (size * .5f);
+            var headRect = new Rect(center.x - size * .5f, center.y - size * .5f, size, size);
+            GUI.DrawTexture(headRect, GoldHead(dir));
+            if (pulse > 0)
+            {
+                var green = Ink.WithAlpha(ClearArrowColor, pulse * alpha);
+                for (int j = 1; j < shaft.Count; j++)
+                    Ink.Line(shaft[j - 1] + offset, shaft[j] + offset, width, green);
+                GUI.color = Ink.WithAlpha(Color.white, pulse * alpha);
+                GUI.DrawTexture(headRect, GoldHead(dir, green: true));
+            }
+            GUI.color = old;
+        }
+
+        static readonly Color[] RainbowArrowPalette =
+        {
+            new Color(.95f,.18f,.18f), new Color(1f,.52f,.12f), new Color(1f,.88f,.16f),
+            new Color(.28f,.78f,.28f), new Color(.16f,.65f,1f), new Color(.35f,.32f,.95f),
+            new Color(.72f,.28f,.86f)
+        };
+        Color RainbowArrowColor(int arrow, int segment, int segmentCount)
+        {
+            int bucket = segmentCount <= 0 ? 0 : Mathf.Clamp(Mathf.FloorToInt((segment + .5f) * RainbowArrowPalette.Length / segmentCount), 0, RainbowArrowPalette.Length - 1);
+            return RainbowArrowPalette[(bucket + arrow) % RainbowArrowPalette.Length];
+        }
+
+        void DrawStaticArrow(int index, ArrowMotionPath route, float width, Color color, float pulse)
         {
             if (!projectedArrows.TryGetValue(index, out var arrow))
                 projectedArrows[index] = arrow = new ProjectedArrow();
 
-            float arrowSize = Mathf.Min(ArrowVisualCell * .58f, width * 3.8f);
+            bool gold = IsCupArrow(index);
+            float arrowSize = gold ? CupHeadLength * boardCell : Mathf.Min(ArrowVisualCell * .58f, width * 3.8f);
             if (arrow.ProjectionVersion != projectionVersion || arrow.StrokeWidth != width)
             {
                 arrow.ProjectionVersion = projectionVersion;
@@ -843,7 +1049,7 @@ namespace DrawArrow
                 var head = route.Sample(route.Length);
                 arrow.Head = Project(head);
                 arrow.Direction = (Project(head + Arrows.Direction(index)) - arrow.Head).normalized;
-                route.Slice(0, motionPoints, width * .35f / boardCell);
+                route.Slice(0, motionPoints, gold ? CupHeadLength * .82f : width * .35f / boardCell);
                 arrow.Shaft.Clear();
                 var min = arrow.Head;
                 var max = arrow.Head;
@@ -866,9 +1072,17 @@ namespace DrawArrow
                 float t = Mathf.Clamp01((Time.unscaledTime - started) / ImmobileShakeDuration);
                 offset.x = Mathf.Sin(t * Mathf.PI * 6) * (1 - t) * Mathf.Min(5, ArrowVisualCell * .13f);
             }
-            for (int i = 1; i < arrow.Shaft.Count; i++)
-                Ink.Line(arrow.Shaft[i - 1] + offset, arrow.Shaft[i] + offset, width, color);
-            CircuitStyle.ArrowHead(arrow.Head + offset, arrow.Direction, arrowSize, width, color);
+            if (gold)
+            {
+                DrawGoldArrow(arrow.Shaft, offset, arrow.Head + offset, arrow.Direction, width, color.a, pulse);
+                DrawArrowShine(index, route, 0, offset, width, color.a * (1 - pulse));
+            }
+            else
+            {
+                for (int i = 1; i < arrow.Shaft.Count; i++)
+                    Ink.Line(arrow.Shaft[i - 1] + offset, arrow.Shaft[i] + offset, width, color);
+                CircuitStyle.ArrowHead(arrow.Head + offset, arrow.Direction, arrowSize, width, color);
+            }
             DrawArrowMarkers(index, -1, arrow.Head + offset);
             DrawKeyLockMarker(index, route, 0, offset, -1);
         }
@@ -879,7 +1093,6 @@ namespace DrawArrow
             bool showTutorialZero = i == freezeTutorialFrozen && FreezeTutorialPending &&
                 !Arrows.Active[freezeTutorialStarter];
             if (flight < 0 && (ice > 0 || showTutorialZero)) DrawIceCount(ice, head);
-            if(i==hint&&Time.unscaledTime<hintUntil)Ink.Circle(head,boardCell*.34f,Ink.WithAlpha(Ink.Gold,.25f));
             if(Mode==GameMode.Countdown&&i==UrgentArrow()&&flight<0)Ink.TextAt(new Rect(head.x-30,head.y-65,60,44),Mathf.Max(0,countdownDeadline-moves).ToString(),25,Ink.Red,TextAnchor.MiddleCenter,true);
         }
 
@@ -1017,7 +1230,7 @@ namespace DrawArrow
             {
                 var head=Project(Arrows.Head(i));var direction=(Project(Arrows.Head(i)+Arrows.Direction(i))-head).normalized;
                 float width=ArrowStrokeWidth;
-                distance=Mathf.Min(distance,BoardLayout.ArrowHeadDistance(p,head,direction,Mathf.Min(ArrowVisualCell*.58f,width*3.8f)));
+                distance=Mathf.Min(distance,BoardLayout.ArrowHeadDistance(p,head,direction,IsCupArrow(i) ? CupHeadLength * boardCell : Mathf.Min(ArrowVisualCell*.58f,width*3.8f)));
             }
             return distance;
         }
@@ -1027,13 +1240,15 @@ namespace DrawArrow
             float cell = BoardLayout.FitBestOrientation(r, bounds, out bool rotate, Level.PreserveBoardOrientation);
             Vector2 GridPoint(int index) => BoardLayout.ProjectOriented(new Vector2(index % Level.width, index / Level.width),
                 bounds, r.center, cell, rotate);
-            for(int y=0;y<Level.height;y++)for(int x=0;x<Level.width;x++)Ink.Circle(GridPoint(y*Level.width+x),Mathf.Min(2,cell*.10f),Ink.Hex("E4E8DE"));
+            var gridColor = Ink.Hex(CircuitStyle.Beige ? "EAD9BF" : "E4E8DE");
+            for(int y=0;y<Level.height;y++)for(int x=0;x<Level.width;x++)Ink.Circle(GridPoint(y*Level.width+x),Mathf.Min(2,cell*.10f),gridColor);
             if(Level.portals!=null)for(int k=0;k<Level.portals.Length;k++)foreach(int p in new[]{Level.portals[k].a,Level.portals[k].b})
             {var v=GridPoint(p);Ink.Circle(v,cell*.38f,Ink.Palette[k%7]);Ink.Circle(v,cell*.23f,Color.white);}
             if(Level.turns!=null)foreach(var turn in Level.turns){var p=GridPoint(turn.y*Level.width+turn.x);var direction=BoardLayout.ScreenDirection(new Vector2(turn.dx,turn.dy),rotate);Ink.Circle(p,cell*.32f,Ink.Hex("F5E5B5"));Ink.Arrow(p-direction*cell*.16f,p+direction*cell*.17f,4,Ink.Text);}
             for(int i=0;i<Octa.Active.Length;i++)if(Octa.Active[i])
             {
-                var a=Level.arrows[i];var p=GridPoint(a.points[0]);var c=i==hint&&Time.unscaledTime<hintUntil?Ink.Gold:Ink.Palette[i%7];
+                var a=Level.arrows[i];var p=GridPoint(a.points[0]);var c=Ink.Palette[i%7];
+                if (i == hint) c = FlashColor(c, HintPulse(hintUntil - Time.unscaledTime));
                 Ink.Circle(p,cell*.31f,a.kind=="switch"?(a.open?Ink.Hex("CFE8D6"):Ink.Hex("F0C9C3")):Ink.WithAlpha(c,.13f));
                 var dir=BoardLayout.ScreenDirection(new Vector2(a.dx,a.dy),rotate).normalized;Ink.Arrow(p-dir*cell*.18f,p+dir*cell*.22f,Mathf.Max(1.8f/scale,cell*.10f),c);
                 if(a.kind=="splitter"){var dir2=BoardLayout.ScreenDirection(new Vector2(a.dx2,a.dy2),rotate).normalized;Ink.Arrow(p,p+dir2*cell*.22f,3,c);}
@@ -1061,7 +1276,7 @@ namespace DrawArrow
         {
             for(int i=0;i<Level.edges.Length;i++)
             {
-                var edge=Level.edges[i];var color=OneLine.Used[i]?Ink.Teal:Ink.Hex("D4DDD0");var a=LinePosition(edge.a,r);var b=LinePosition(edge.b,r);
+                var edge=Level.edges[i];var color=OneLine.Used[i]?Ink.Teal:CircuitStyle.Beige ? Ink.Hex("DCC9AC") : Ink.Hex("D4DDD0");var a=LinePosition(edge.a,r);var b=LinePosition(edge.b,r);
                 if(edge.curved)Ink.Curve(a,LinePosition(new Vector2(edge.cx,edge.cy),r),b,9,color);else Ink.Line(a,b,9,color);
             }
             for(int i=0;i<Level.nodes.Length;i++)
@@ -1105,7 +1320,7 @@ namespace DrawArrow
             for(int i=0;i<Schulte.Numbers.Length;i++)
             {
                 var box=new Rect(start.x+i%size*cell+6,start.y+i/size*cell+6,cell-12,cell-12);bool done=Schulte.Numbers[i]<Schulte.Next;
-                if(Ink.Button(box,done?"✓":Schulte.Numbers[i].ToString(),i==hint&&Time.unscaledTime<hintUntil?Ink.Gold:done?Ink.Hex("DCE7D7"):Ink.Hex("F1F1E8"),done?Ink.Hex("A1B59A"):Ink.Text,Mathf.RoundToInt(cell*.28f))&&CanInteract)
+                if(Ink.Button(box,done?"✓":Schulte.Numbers[i].ToString(),i==hint&&Time.unscaledTime<hintUntil?Ink.Gold:done?Ink.Hex("DCE7D7"):CircuitStyle.Beige ? Ink.Hex("FFF9EE") : Ink.Hex("F1F1E8"),done?Ink.Hex("A1B59A"):Ink.Text,Mathf.RoundToInt(cell*.28f))&&CanInteract)
                 {if(!Schulte.Tap(i)){Notify("Find "+Schulte.Next+" next.");Play("arrow_back");}else Play("arrow_tap");if(Schulte.Complete)Win();}
             }
         }

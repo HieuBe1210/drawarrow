@@ -2,7 +2,7 @@ using UnityEngine;
 
 namespace DrawArrow
 {
-    // Shared by all leaderboards and the weekly Star Race cup event.
+    // Shared by all leaderboards and the weekly Arrow Gold cup event.
     internal static class RankPodiumArt
     {
         internal static bool IsPodium(int position) => position >= 1 && position <= 3;

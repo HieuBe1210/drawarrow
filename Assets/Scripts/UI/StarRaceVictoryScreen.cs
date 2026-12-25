@@ -9,11 +9,11 @@ namespace DrawArrow
         {
             var result = starRaceVictory;
             if (result == null) return;
-            float top = gameViewport.center.y - 620;
-            var panel = new Rect(100, top, 880, 1240);
-            var green = Ink.Hex("2B986A");
+            var panel = overlayPanel;
+            float top = panel.y;
+            var green = CircuitStyle.Beige ? CircuitStyle.Success : Ink.Hex("2B986A");
             var scoreInk = CircuitStyle.Theme == 2 ? Ink.Hex("79E2D0") : StarRaceAccent;
-            DrawOverlayShade(gameViewport, .55f);
+            DrawOverlayShade(.55f);
             Ink.Card(new Rect(panel.x, panel.y + 9, panel.width, panel.height), Ink.WithAlpha(Color.black, .18f), 38);
             Ink.Card(panel, CircuitStyle.Panel, 38);
             Ink.Card(new Rect(120, top + 20, 840, 164), StarRaceAccent, 28);
@@ -24,16 +24,17 @@ namespace DrawArrow
             DrawStarRaceTrophy(cup, StarRaceAccent);
             GUI.matrix = matrix;
             Ink.TextAt(new Rect(330, top + 32, 570, 86), "Event Cup", 59, Color.white, TextAnchor.MiddleLeft, true);
-            Ink.TextAt(new Rect(334, top + 116, 560, 48), "Star Race · Weekly leaderboard", 27, Color.white);
+            Ink.TextAt(new Rect(334, top + 116, 560, 48), "Arrow Gold · Weekly leaderboard", 27, Color.white);
 
             int earned = result.stars - result.previousStars;
             var badge = new Rect(148, top + 210, 784, 84);
             Ink.Card(badge, CircuitStyle.SoftControl, 21);
-            string rank = result.Waiting ? "Updating rank…" : result.DisplayRank > 0 ? $"Your rank  #{result.DisplayRank:N0}" : "Your weekly stars";
+            string rank = result.Waiting ? "Updating rank…" : result.DisplayRank > 0 ? $"Your rank  #{result.DisplayRank:N0}" : "Your weekly total";
             Ink.TextAt(new Rect(badge.x + 24, badge.y, 490, badge.height), rank, 37, FG, TextAnchor.MiddleLeft, true);
-            Ink.TextAt(new Rect(badge.xMax - 248, badge.y, 220, badge.height), $"{result.DisplayStars} ★", 39, scoreInk, TextAnchor.MiddleRight, true);
-            string caption = earned > 0 ? $"+{earned} stars earned this level" : "Best score kept · Beat it to earn more stars";
-            Ink.TextAt(new Rect(148, top + 300, 784, 48), caption, 27, FG, TextAnchor.MiddleCenter);
+            DrawGoldScore(new Rect(badge.xMax - 248, badge.y, 220, badge.height), result.DisplayStars.ToString(), 39, scoreInk, right: true);
+            var caption = new Rect(148, top + 300, 784, 48);
+            if (earned > 0) DrawGoldScore(caption, $"+{earned}", 27, FG, "earned this level");
+            else Ink.TextAt(caption, "Win Classic levels to earn gold arrows", 27, FG, TextAnchor.MiddleCenter);
 
             var viewport = new Rect(146, top + 368, 788, 660);
             GUI.BeginGroup(viewport);
@@ -51,10 +52,10 @@ namespace DrawArrow
             }
             else
             {
-                Ink.TextAt(new Rect(30, 74, viewport.width - 60, 96), result.Waiting ? "Finding your place…" : "Stars saved!",
+                Ink.TextAt(new Rect(30, 74, viewport.width - 60, 96), result.Waiting ? "Finding your place…" : "Gold arrows saved!",
                     38, FG, TextAnchor.MiddleCenter, true);
                 Ink.TextAt(new Rect(45, 452, viewport.width - 90, 110), result.Waiting ? "Your cup progress is already saved." :
-                    result.stars == 0 ? "Earn new stars in Classic to enter the leaderboard." :
+                    result.stars == 0 ? "Earn gold arrows in Classic to enter the leaderboard." :
                     "Connect to view your live ranking.", 29, FG, TextAnchor.MiddleCenter);
             }
 
@@ -70,18 +71,19 @@ namespace DrawArrow
                 RankPodiumArt.DrawBadge(new Rect(own.x + 25, own.y + 2, 90, 100), position, Time.unscaledTime);
             else Ink.TextAt(new Rect(own.x + 6, own.y, 156, own.height), position > 0 ? $"#{position:N0}" : "—",
                 27, Color.white, TextAnchor.MiddleCenter, true);
-            DrawProfileAvatar(new Rect(own.x + 180, own.center.y - 30, 60, 60), Progress.avatarIndex);
-            Ink.TextAt(new Rect(own.x + 265, own.y, 280, own.height), "You", 36, Color.white, TextAnchor.MiddleLeft, true);
+            string playerName = ProfileNames.Normalize(Progress.playerName);
+            DrawRankingProfile(own, own.xMax - 191, Progress.avatarIndex,
+                string.IsNullOrEmpty(playerName) ? "Player" : playerName, true);
             Ink.Card(new Rect(own.xMax - 191, own.y + 20, 169, 64), Ink.WithAlpha(Color.black, .15f), 14);
-            Ink.TextAt(new Rect(own.xMax - 191, own.y + 20, 169, 64), $"{result.DisplayStars} ★", 32, Color.white, TextAnchor.MiddleCenter, true);
+            DrawGoldScore(new Rect(own.xMax - 191, own.y + 20, 169, 64), result.DisplayStars.ToString(), 32, Color.white);
             GUI.EndGroup();
 
             bool settled = result.CanContinue;
             int climbed = result.BeforeRank > 0 && result.AfterRank > 0 ? result.BeforeRank - result.AfterRank : 0;
-            string status = result.Waiting ? "Updating…" : !settled ? "Collecting stars…" :
+            string status = result.Waiting ? "Updating…" : !settled ? "Collecting gold arrows…" :
                 climbed > 0 ? $"Up {climbed:N0} places!" : result.AfterRank == 1 ? "You're in first place!" :
                 result.BeforeRank == 0 && result.AfterRank > 0 ? "You're on the leaderboard!" :
-                result.AfterRank > 0 ? "Keep going!" : "Keep collecting stars!";
+                result.AfterRank > 0 ? "Keep going!" : "Keep collecting gold arrows!";
             Ink.TextAt(new Rect(150, top + 1054, 780, 56), status, 37, FG, TextAnchor.MiddleCenter, true);
             if (settled)
             {
@@ -110,7 +112,7 @@ namespace DrawArrow
             if (alpha <= 0) return;
             var color = GUI.color;
             GUI.color = new Color(color.r, color.g, color.b, color.a * alpha);
-            DrawRankingRow(new Rect(4, y, width - 8, 100), entry.position, entry.name, entry.avatar, $"{entry.stars} ★", Time.unscaledTime);
+            DrawRankingRow(new Rect(4, y, width - 8, 100), entry.position, entry.name, entry.avatar, entry.stars.ToString(), Time.unscaledTime, gold: true);
             GUI.color = color;
         }
 
